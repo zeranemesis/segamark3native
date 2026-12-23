@@ -1,5 +1,6 @@
 //! The console, put into bytes and back: saved states, going back in time, and playing a few pictures ahead.
 pub use crate::sms::Console;
+use crate::lang::tr;
 use std::collections::VecDeque;
 
 /// Change it whenever what a state holds changes.
@@ -40,12 +41,12 @@ impl Console {
     }
     /// Goes back to a saved state; nothing changes if it is refused.
     pub fn load(&mut self, state: &[u8]) -> Result<(), &'static str> {
-        let word = |k: usize| state.get(k * 4..k * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or("ETAT ILLISIBLE");
-        if word(0)? != FORMAT { return Err("ETAT D'UNE AUTRE VERSION"); }
-        if word(1)? != self.sum { return Err("ETAT D'UN AUTRE JEU"); }
+        let word = |k: usize| state.get(k * 4..k * 4 + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]])).ok_or(tr("ETAT ILLISIBLE", "STATE CANNOT BE READ"));
+        if word(0)? != FORMAT { return Err(tr("ETAT D'UNE AUTRE VERSION", "STATE FROM ANOTHER VERSION")); }
+        if word(1)? != self.sum { return Err(tr("ETAT D'UN AUTRE JEU", "STATE FROM ANOTHER GAME")); }
         let size = self.mem.len() + self.parts().len();
-        let all = unpack(&state[12..], size).ok_or("ETAT ILLISIBLE")?;
-        if all.len() != size || word(2)? != sum(&all) { return Err("ETAT ILLISIBLE"); }
+        let all = unpack(&state[12..], size).ok_or(tr("ETAT ILLISIBLE", "STATE CANNOT BE READ"))?;
+        if all.len() != size || word(2)? != sum(&all) { return Err(tr("ETAT ILLISIBLE", "STATE CANNOT BE READ")); }
         self.take(&all);
         Ok(())
     }

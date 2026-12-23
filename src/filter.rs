@@ -1,5 +1,6 @@
 //! From the dots of the console to the picture in the window: sharp dots, smooth edges (xBR), or the lines of a tube television.
 
+use crate::lang::tr;
 use std::sync::{mpsc, OnceLock};
 
 /// The same work, eight numbers at a time on processors that can.
@@ -16,7 +17,7 @@ macro_rules! wide { ($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $
 } }
 pub(crate) use wide;
 
-pub const NAMES: [&str; 4] = ["PIXELS NETS", "LISSE (XBR)", "TELE CATHODIQUE", "ECRAN LCD"];
+pub fn names() -> [&'static str; 4] { [tr("PIXELS NETS", "SHARP PIXELS"), tr("LISSE (XBR)", "SMOOTH (XBR)"), tr("TELE CATHODIQUE", "CRT TELEVISION"), tr("ECRAN LCD", "LCD SCREEN")] }
 const SMOOTH: u8 = 1;
 const TUBE: u8 = 2;
 const GRID: u8 = 3;

@@ -1,4 +1,5 @@
 //! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
+use crate::lang::{tr, trf};
 use crate::{art::Art, carts::Plug, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
@@ -179,7 +180,7 @@ const _: () = {
 fn config_path() -> PathBuf {
     match std::env::var_os("APPDATA") { Some(d) => Path::new(&d).join("segamark3native").join("reglages.txt"), None => "segamark3native.txt".into() }
 }
-fn read_config() -> Config { Config::read(&std::fs::read_to_string(config_path()).unwrap_or_default()) }
+fn read_config() -> Config { let c = Config::read(&std::fs::read_to_string(config_path()).unwrap_or_default()); crate::lang::set(c.english); c }
 fn write_config(c: &Config) {
     let p = config_path();
     if let Err(e) = write_whole(&p, c.write().as_bytes()) { eprintln!("Reglages non enregistres ({}): {e}", p.display()); }
@@ -459,7 +460,7 @@ const TICK: Duration = Duration::from_nanos(16_688_000);
 
 /// What the player wants of the console.
 fn tune(c: &mut Console, cfg: &Config) {
-    (c.all, c.fm, c.crop, c.glasses, c.boost) = (cfg.all, cfg.fm, cfg.crop, cfg.glasses, ui::BOOST[cfg.boost as usize].1);
+    (c.all, c.fm, c.crop, c.glasses, c.boost) = (cfg.all, cfg.fm, cfg.crop, cfg.glasses, ui::boost()[cfg.boost as usize].1);
     let or = |v: u8, own: bool| if v == 0 { own } else { v == 2 };
     (c.pal, c.japan) = (or(cfg.rate, c.kind.pal), or(cfg.place, c.kind.japan));
 }
@@ -472,7 +473,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
     // A mod does not start from the save of the game: its own may be beside it.
     let mut battery = Battery::open(c, save_path(id, "sav"), e.patch.as_deref().unwrap_or(e.file()));
     let title = e.mod_name().unwrap_or(e.name.clone());
-    if !battery.on { w.say("SAUVEGARDE ILLISIBLE, NON REMPLACEE"); }
+    if !battery.on { w.say(tr("SAUVEGARDE ILLISIBLE, NON REMPLACEE", "SAVE CANNOT BE READ, NOT REPLACED")); }
     let (mut past, mut count, mut now) = (Rewind::default(), 0u32, vec![]);
     // The place that F5 and F7 use: the last one saved, loaded or chosen.
     let mut slot = latest(id).unwrap_or(0);
@@ -480,7 +481,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         let mut d = c.save();
         let s = c.source();
         for j in 0..SHOT.1 { for i in 0..SHOT.0 { d.extend(&s.small(i, j, SHOT.0, SHOT.1).to_le_bytes()[..3]); } }
-        if write_whole(&state_path(id, slot), &d).is_err() { return w.say("ETAT NON SAUVE"); }
+        if write_whole(&state_path(id, slot), &d).is_err() { return w.say(tr("ETAT NON SAUVE", "STATE NOT SAVED")); }
         w.effect = Some(ui::Effect::saved(slot, w.shot(&c.source())));
         w.voice = ui::chime(true, RATE);
     };
@@ -497,8 +498,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
                 w.ra.book.restart();
             }
             Ok((_, Err(why))) => w.say(why),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => w.say("AUCUN ETAT SAUVE"),
-            Err(_) => w.say("ETAT ILLISIBLE"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => w.say(tr("AUCUN ETAT SAUVE", "NO SAVED STATE")),
+            Err(_) => w.say(tr("ETAT ILLISIBLE", "STATE CANNOT BE READ")),
         }
     };
     tune(c, cfg);
@@ -517,7 +518,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         if !w.poll(cfg) { break false; }
         tick = tick.wrapping_add(1);
         // Every five seconds.
-        if tick % 300 == 0 && !battery.keep(c) { w.say("SAUVEGARDE IMPOSSIBLE"); }
+        if tick % 300 == 0 && !battery.keep(c) { w.say(tr("SAUVEGARDE IMPOSSIBLE", "CANNOT SAVE")); }
         if let Some(t) = w.ra.poll(cfg, Some(e)) { w.say(&t); }
         // Pictures of the achievements just won, or being read.
         let mut wanted: Vec<String> = w.ra.toasts.iter().map(|t| t.badge.clone()).collect();
@@ -547,7 +548,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             if pause.is_none() {
                 write_config(cfg);
                 w.hold(c.kind.plug);
-                if before != early(cfg) { before = early(cfg); if count > 0 { w.say("RECOMMENCER LE JEU POUR CE REGLAGE"); } }
+                if before != early(cfg) { before = early(cfg); if count > 0 { w.say(tr("RECOMMENCER LE JEU POUR CE REGLAGE", "RESTART THE GAME FOR THIS SETTING")); } }
             }
             continue;
         }
@@ -619,7 +620,8 @@ pub fn direct(path: &Path) {
     }
 }
 fn start(path: &Path) -> Result<(), String> {
-    if !path.exists() { return Err(format!("FICHIER ABSENT\n{}", path.display())); }
+    let mut cfg = read_config();
+    if !path.exists() { return Err(trf!("FICHIER ABSENT\n{}", "FILE NOT FOUND\n{}", path.display())); }
     let kind = path.extension().unwrap_or_default().to_string_lossy().to_uppercase();
     let e = if path.is_file() && kind != "ZIP" {
         Entry { name: path.file_stem().unwrap_or_default().to_string_lossy().into(), kind: 0, place: Place::File(path.into()), patch: None }
@@ -627,10 +629,9 @@ fn start(path: &Path) -> Result<(), String> {
         let mut l = Library::scan(path);
         // A folder, or several games: to be chosen.
         if path.is_dir() || l.games.len() > 1 { launcher(Some(path)); return Ok(()); }
-        l.games.pop().ok_or("AUCUN JEU ICI")?
+        l.games.pop().ok_or(tr("AUCUN JEU ICI", "NO GAMES HERE"))?
     };
     let mut c = e.open()?;
-    let mut cfg = read_config();
     unsafe {
         let mut w = Window::open(&e.name);
         play(&mut w, &mut cfg, &mut c, &e, false, false);
@@ -656,7 +657,7 @@ pub fn launcher(dir: Option<&Path>) {
         let mut resumed = false;
         while w.poll(&mut l.cfg) {
             w.pad_input();
-            if w.ra.poll(&mut l.cfg, None).is_some() || l.cfg.said == "CONNECTE" { l.cfg.said = "CONNEXION REUSSIE".into(); write_config(&l.cfg); }
+            if w.ra.poll(&mut l.cfg, None).is_some() || l.cfg.said == tr("CONNECTE", "CONNECTED") { l.cfg.said = tr("CONNEXION REUSSIE", "CONNECTED TO THE ACCOUNT").into(); write_config(&l.cfg); }
             let input = std::mem::take(&mut w.input);
             match l.update(&input) {
                 Order::Nothing => {}

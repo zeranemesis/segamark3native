@@ -1,5 +1,6 @@
 //! The Master System around its processor: memory map, cartridges, sockets, interrupts, and the clock that drives everything.
 //! The clock counts those of the processor: 228 for each line of the picture.
+use crate::lang::tr;
 use crate::{asm::Asm, carts::{crc, Chip, Kind, Plug}, jit::{Jit, MARKS}, psg::{self, Level, Psg}, vdp, z80::{self, Bus, Cpu, Map, ELSEWHERE, STEP}};
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
 
@@ -70,7 +71,7 @@ impl Drop for Console { fn drop(&mut self) { unsafe { std::ptr::drop_in_place(se
 impl Console {
     /// `kind`: from the game before any patch.
     pub fn new(mut rom: Vec<u8>, kind: Kind) -> Result<Console, String> {
-        if rom.is_empty() { return Err("FICHIER VIDE".into()); }
+        if rom.is_empty() { return Err(tr("FICHIER VIDE", "EMPTY FILE").into()); }
         // Some copiers put 512 bytes before the game.
         if rom.len() % 0x4000 == 512 { rom.drain(..512); }
         rom.truncate(8 << 20);

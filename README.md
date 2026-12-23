@@ -6,7 +6,7 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.1.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.2.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -44,6 +44,7 @@ Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, état
 
 ## Réglages
 
+En français ou en anglais : la langue de Windows choisit au premier lancement, puis la ligne LANGUE / LANGUAGE.
 Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
 Au choix : filtres (xBR, télé, écran LCD), bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
@@ -63,11 +64,10 @@ Le site ne connaît pas ce programme : il peut refuser les succès tant qu'il ne
 
 ## État
 
-Version jeune. Les 1089 jeux essayés démarrent tous dans un essai automatique d'environ 25 secondes, sans refus, blocage ni panne.
-**Ce n'est pas une garantie sur tout le jeu** : aucun n'a été fini.
+Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au bout.
 
-- 119 n'ont fait aucun son pendant l'essai, sans qu'on ait vérifié un par un si c'est normal.
-- 12 restent figés ou vides, surtout des programmes de test et des démos ; le prototype v1.0 de Gekioko PunPun Maru reste noir.
+- Quelques programmes de test et démos restent figés ou vides ; le prototype v1.0 de Gekioko PunPun Maru reste noir.
+- Certains jeux n'ont fait aucun son au démarrage, sans qu'on ait vérifié un par un si c'est normal.
 - Manettes, visée à la souris et connexion à RetroAchievements encore peu essayées.
 
 ## Comment
@@ -80,6 +80,7 @@ Version jeune. Les 1089 jeux essayés démarrent tous dans un essai automatique 
 | `jit.rs`, `asm.rs` | code natif en mémoire et liens entre blocs ; assembleur x64 |
 | `vdp.rs`, `psg.rs`, `fm.rs` | image, son, son FM |
 | `console.rs`, `filter.rs`, `ui.rs`, `win.rs`, `zip.rs` | états, filtres, menus, fenêtre, archives |
+| `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
 | `mods.rs` | patchs, GameBanana et espace disque |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |

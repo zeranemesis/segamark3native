@@ -1,5 +1,6 @@
 //! Mods: patches laid over a game in memory, never on its file, or whole games that take its place.
 //! Beside the game, in the folder of the mods, or from GameBanana; and the room they take on the disk.
+use crate::lang::{english, tr, trf};
 use crate::{carts::crc, ra::Json, win::write_whole, zip::{self, Entry}};
 use std::{fs, path::{Path, PathBuf}};
 
@@ -26,10 +27,10 @@ fn apply(rom: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
     // Both end with the sums of the game before, the game after, and the patch itself.
     let end = patch.len() - 12;
     let sum = |k: usize| patch[end + k * 4..].iter().take(4).rev().fold(0, |v, &b| v << 8 | b as u32);
-    if sum(2) != crc(&patch[..end + 8]) { return Err("PATCH ILLISIBLE".into()); }
-    if sum(0) != crc(rom) { return Err("CE PATCH EST POUR UNE AUTRE VERSION DU JEU".into()); }
+    if sum(2) != crc(&patch[..end + 8]) { return Err(tr("PATCH ILLISIBLE", "PATCH CANNOT BE READ").into()); }
+    if sum(0) != crc(rom) { return Err(tr("CE PATCH EST POUR UNE AUTRE VERSION DU JEU", "THIS PATCH IS FOR ANOTHER VERSION OF THE GAME").into()); }
     let p = &patch[4..end];
-    if beat { bps(rom, p) } else { ups(rom, p) }.filter(|o| crc(o) == sum(1)).ok_or("PATCH ILLISIBLE".into())
+    if beat { bps(rom, p) } else { ups(rom, p) }.filter(|o| crc(o) == sum(1)).ok_or(tr("PATCH ILLISIBLE", "PATCH CANNOT BE READ").into())
 }
 /// Places and what goes there; no sum to tell whether it is the right game.
 fn ips(rom: &[u8], mut p: &[u8]) -> Option<Vec<u8>> {
@@ -131,7 +132,7 @@ fn stem(p: &Path) -> String { p.file_stem().unwrap_or_default().to_string_lossy(
 fn inside(d: &Path) -> Vec<PathBuf> { let mut l: Vec<PathBuf> = fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect(); l.sort(); l }
 
 // ---- On the disk ----
-fn size(n: u64) -> String { match n { 0..1_024_000 => format!("{} KO", n.div_ceil(1024)), 1_024_000..1_048_576_000 => format!("{:.1} MO", n as f64 / 1_048_576.0), _ => format!("{:.1} GO", n as f64 / 1_073_741_824.0) }.replace('.', ",") }
+fn size(n: u64) -> String { match n { 0..1_024_000 => format!("{} KO", n.div_ceil(1024)), 1_024_000..1_048_576_000 => format!("{:.1} MO", n as f64 / 1_048_576.0), _ => format!("{:.1} GO", n as f64 / 1_073_741_824.0) }.replace(if english() { 'O' } else { '.' }, tr(",", "B")) }
 fn weight(p: &Path) -> u64 { let Ok(m) = fs::symlink_metadata(p) else { return 0 }; if m.is_dir() { inside(p).iter().map(|f| weight(f)).sum() } else { m.len() } }
 /// Bytes left on the disk of a folder.
 fn free(dir: &Path) -> u64 {
@@ -157,9 +158,9 @@ pub fn local(e: &Entry, dir: &Path) -> Page {
     let mut all: Vec<_> = inside(&dir.join(e.id())).into_iter().filter(|p| wanted(&p.to_string_lossy())).collect();
     all.extend(inside(e.file().parent().unwrap_or(Path::new(""))).into_iter().filter(|p| is_patch(&p.to_string_lossy()) && stem(p).strip_prefix(e.name.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(" - "))));
     let mut list: Vec<_> = all.into_iter().map(|p| kept(p.clone(), stem(&p), Pick::Play(p))).collect();
-    list.push(line("CHERCHER SUR GAMEBANANA", "Les mods de ce jeu, avec leur image et leur description.\n\nRien n'est telecharge avant d'avoir choisi un fichier, et le jeu d'origine n'est jamais modifie.", Pick::Ask(Ask::Mods)));
-    list.push(line("ESPACE DISQUE", "Ce que prennent les mods de tous les jeux et les images gardees, et de quoi faire de la place.", Pick::Ask(Ask::Disk)));
-    Page { title: "JOUER AVEC UN MOD".into(), list, ..Page::default() }
+    list.push(line(tr("CHERCHER SUR GAMEBANANA", "SEARCH GAMEBANANA"), tr("Les mods de ce jeu, avec leur image et leur description.\n\nRien n'est telecharge avant d'avoir choisi un fichier, et le jeu d'origine n'est jamais modifie.", "The mods of this game, with their picture and description.\n\nNothing is downloaded before you choose a file, and the original game is never changed."), Pick::Ask(Ask::Mods)));
+    list.push(line(tr("ESPACE DISQUE", "DISK SPACE"), tr("Ce que prennent les mods de tous les jeux et les images gardees, et de quoi faire de la place.", "What the mods of all games and the stored pictures take, and a way to make room."), Pick::Ask(Ask::Disk)));
+    Page { title: tr("JOUER AVEC UN MOD", "PLAY WITH A MOD").into(), list, ..Page::default() }
 }
 /// The mods of all the games, the heaviest first, then the pictures. `dir`: folder of the mods, beside the others.
 fn disk(dir: &Path) -> Page {
@@ -171,8 +172,8 @@ fn disk(dir: &Path) -> Page {
     all.sort_by_key(|i| std::cmp::Reverse(i.0));
     let mut list: Vec<_> = all.into_iter().map(|i| i.1).collect();
     let (images, games) = (dir.with_file_name("images"), dir.with_file_name("sauvegardes"));
-    list.push(Item { note: size(weight(&images)), ..line("VIDER LES IMAGES GARDEES", "Jaquettes des jeux et badges des succes. Elles reviennent d'Internet quand elles sont affichees.", Pick::Delete(images.clone())) });
-    let title = format!("DISQUE: MODS {}  IMAGES {}  PARTIES {}  LIBRE {}", size(weight(dir)), size(weight(&images)), size(weight(&games)), size(free(dir)));
+    list.push(Item { note: size(weight(&images)), ..line(tr("VIDER LES IMAGES GARDEES", "CLEAR STORED PICTURES"), tr("Jaquettes des jeux et badges des succes. Elles reviennent d'Internet quand elles sont affichees.", "Covers of the games and badges of the achievements. They come back from the Internet when they are shown."), Pick::Delete(images.clone())) });
+    let title = trf!("DISQUE: MODS {}  IMAGES {}  PARTIES {}  LIBRE {}", "DISK: MODS {}  PICTURES {}  SAVES {}  FREE {}", size(weight(dir)), size(weight(&images)), size(weight(&games)), size(free(dir)));
     Page { title, list, ..Page::default() }
 }
 /// Only a mod in the folder of the mods, or all the pictures.
@@ -180,8 +181,8 @@ fn delete(dir: &Path, p: &Path) -> Result<(), String> {
     let done = if p == dir.with_file_name("images") { if p.exists() { fs::remove_dir_all(p) } else { Ok(()) } }
         else if p.parent().and_then(Path::parent) == Some(dir) && wanted(&p.to_string_lossy()) {
             fs::remove_file(p).map(|_| { for f in beside(p) { let _ = fs::remove_file(f); } if let Some(d) = p.parent() { let _ = fs::remove_dir(d); } })
-        } else { return Err("CE FICHIER N'EST PAS DANS LE DOSSIER DES MODS".into()) };
-    done.map_err(|e| format!("SUPPRESSION IMPOSSIBLE: {e}"))
+        } else { return Err(tr("CE FICHIER N'EST PAS DANS LE DOSSIER DES MODS", "THIS FILE IS NOT IN THE FOLDER OF THE MODS").into()) };
+    done.map_err(|e| trf!("SUPPRESSION IMPOSSIBLE: {e}", "CANNOT DELETE: {e}"))
 }
 
 // ---- GameBanana ----
@@ -249,7 +250,7 @@ fn unpacked(data: Vec<u8>, dir: &Path) -> Vec<(String, Vec<u8>)> {
 
 /// Runs away from the window: every step may take a while. `get`: a page of GameBanana, or a picture.
 pub fn answer(e: &Entry, dir: &Path, ask: Ask, get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Page, String> {
-    let api = |path: &str| get(&format!("/apiv11/{path}")).and_then(|d| Json::read(&String::from_utf8_lossy(&d))).ok_or("GAMEBANANA NE REPOND PAS".to_string());
+    let api = |path: &str| get(&format!("/apiv11/{path}")).and_then(|d| Json::read(&String::from_utf8_lossy(&d))).ok_or(tr("GAMEBANANA NE REPOND PAS", "GAMEBANANA DOES NOT ANSWER").to_string());
     let picture = |r: &Json, large: bool| r.at("_aPreviewMedia").at("_aImages").list().first().and_then(|i| {
         let file = [if large { "_sFile530" } else { "_sFile220" }, "_sFile"].map(|k| i.at(k).text()).into_iter().find(|f| !f.is_empty())?;
         Some(format!("{}/{file}", i.at("_sBaseUrl").text().strip_prefix("https://images.gamebanana.com")?))
@@ -269,32 +270,32 @@ pub fn answer(e: &Entry, dir: &Path, ask: Ask, get: &dyn Fn(&str) -> Option<Vec<
                     if last { break; }
                 }
             }
-            if list.is_empty() { return Err("AUCUN MOD DE CE JEU SUR GAMEBANANA".into()); }
-            Ok(Page { title: "MODS DE GAMEBANANA".into(), list: list.into_iter().map(|(n, id, picture)| Item { picture, ..line(&n, "", Pick::Ask(Ask::Files(id, n.clone()))) }).collect(), gallery: true, ..Page::default() })
+            if list.is_empty() { return Err(tr("AUCUN MOD DE CE JEU SUR GAMEBANANA", "NO MOD OF THIS GAME ON GAMEBANANA").into()); }
+            Ok(Page { title: tr("MODS DE GAMEBANANA", "GAMEBANANA MODS").into(), list: list.into_iter().map(|(n, id, picture)| Item { picture, ..line(&n, "", Pick::Ask(Ask::Files(id, n.clone()))) }).collect(), gallery: true, ..Page::default() })
         }
         Ask::Files(id, title) => {
             let page = api(&format!("Mod/{id}/ProfilePage"))?;
             let picture = picture(&page, true);
-            let mut text = format!("PAR {} - {} TELECHARGEMENTS - {} J'AIME\n{}\n{}", plain(page.at("_aSubmitter").at("_sName").text()), page.at("_nDownloadCount").num(), page.at("_nLikeCount").num(), plain(page.at("_sDescription").text()), plain(page.at("_sText").text()));
-            if inside(&dir.join(e.id())).iter().any(|p| wanted(&p.to_string_lossy()) && stem(p).strip_prefix(&safe(&title)).is_some_and(|r| r.is_empty() || r.starts_with(" - "))) { text = format!("DEJA INSTALLE\n{text}"); }
+            let mut text = trf!("PAR {} - {} TELECHARGEMENTS - {} J'AIME\n{}\n{}", "BY {} - {} DOWNLOADS - {} LIKES\n{}\n{}", plain(page.at("_aSubmitter").at("_sName").text()), page.at("_nDownloadCount").num(), page.at("_nLikeCount").num(), plain(page.at("_sDescription").text()), plain(page.at("_sText").text()));
+            if inside(&dir.join(e.id())).iter().any(|p| wanted(&p.to_string_lossy()) && stem(p).strip_prefix(&safe(&title)).is_some_and(|r| r.is_empty() || r.starts_with(" - "))) { text = trf!("DEJA INSTALLE\n{text}", "ALREADY INSTALLED\n{text}"); }
             // Only what the antivirus of the site found clean and that holds a patch or a game: the contents are known before any download.
             let mut list: Vec<_> = page.at("_aFiles").list().iter().filter(|f| f.at("_sAvResult").text() == "clean").filter_map(|f| {
                 let (name, id) = (f.at("_sFile").text(), f.at("_idRow").num());
                 let packed = [".zip", ".7z", ".rar"].iter().any(|k| name.to_ascii_lowercase().ends_with(k));
                 let useful = wanted(name) || packed && get(&format!("/apiv11/File/{id}/RawFileList")).is_some_and(|l| String::from_utf8_lossy(&l).lines().any(wanted));
-                useful.then(|| Item { note: size(f.at("_nFilesize").num() as u64), ..line(&format!("INSTALLER {name}"), "", Pick::Ask(Ask::Install { id, file: name.into(), title: title.clone(), picture: picture.clone(), about: text.clone() })) })
+                useful.then(|| Item { note: size(f.at("_nFilesize").num() as u64), ..line(&trf!("INSTALLER {name}", "INSTALL {name}"), "", Pick::Ask(Ask::Install { id, file: name.into(), title: title.clone(), picture: picture.clone(), about: text.clone() })) })
             }).collect();
-            if list.is_empty() { list.push(line("NI PATCH NI JEU MASTER SYSTEM ICI: RETOUR", "", Pick::Ask(Ask::Mods))); }
+            if list.is_empty() { list.push(line(tr("NI PATCH NI JEU MASTER SYSTEM ICI: RETOUR", "NO PATCH OR MASTER SYSTEM GAME HERE: BACK"), "", Pick::Ask(Ask::Mods))); }
             Ok(Page { title, list, picture, about: text, gallery: false })
         }
         Ask::Install { id, file, title, picture, about } => {
-            let data = get(&format!("/dl/{id}")).ok_or("GAMEBANANA NE REPOND PAS")?;
+            let data = get(&format!("/dl/{id}")).ok_or(tr("GAMEBANANA NE REPOND PAS", "GAMEBANANA DOES NOT ANSWER"))?;
             // A mod and its picture, unpacked, and some air.
-            if free(dir) < 32 * data.len() as u64 + (16 << 20) { return Err("DISQUE PLEIN: RIEN N'EST INSTALLE".into()); }
+            if free(dir) < 32 * data.len() as u64 + (16 << 20) { return Err(tr("DISQUE PLEIN: RIEN N'EST INSTALLE", "DISK FULL: NOTHING WAS INSTALLED").into()); }
             let files = if wanted(&file) { vec![(file, data)] } else { unpacked(data, dir) };
             let files: Vec<_> = files.into_iter().filter(|(_, d)| patch(d) || game(d)).collect();
             // Otherwise a page of the site, for instance.
-            if files.is_empty() { return Err("PAS DE MOD MASTER SYSTEM DANS CE TELECHARGEMENT".into()); }
+            if files.is_empty() { return Err(tr("PAS DE MOD MASTER SYSTEM DANS CE TELECHARGEMENT", "NO MASTER SYSTEM MOD IN THIS DOWNLOAD").into()); }
             let shot = if picture.is_empty() { None } else { get(&picture) };
             for (name, d) in files {
                 let name = name.trim_end().rsplit(['/', '\\']).next().unwrap_or("");
@@ -302,10 +303,10 @@ pub fn answer(e: &Entry, dir: &Path, ask: Ask, get: &dyn Fn(&str) -> Option<Vec<
                 let (title, stem) = (safe(&title), safe(stem));
                 let name = if title == stem { title } else { format!("{title} - {stem}") };
                 let path = dir.join(e.id()).join(format!("{name}.{}", kind.to_ascii_lowercase()));
-                write_whole(&path, &d).map_err(|e| format!("ECRITURE IMPOSSIBLE: {e}"))?;
+                write_whole(&path, &d).map_err(|e| trf!("ECRITURE IMPOSSIBLE: {e}", "CANNOT WRITE: {e}"))?;
                 let [words, picture] = beside(&path);
                 // Only for the eye: the mod is there without them.
-                let _ = write_whole(&words, about.trim_start_matches("DEJA INSTALLE\n").as_bytes());
+                let _ = write_whole(&words, about.trim_start_matches(tr("DEJA INSTALLE\n", "ALREADY INSTALLED\n")).as_bytes());
                 if let Some(d) = &shot { let _ = write_whole(&picture, d); }
             }
             Ok(local(e, dir))
@@ -320,6 +321,11 @@ mod tests {
     use super::*;
     use crate::zip::Place;
     fn sealed(mut p: Vec<u8>, rom: &[u8], out: &[u8]) -> Vec<u8> { p.extend(crc(rom).to_le_bytes()); p.extend(crc(out).to_le_bytes()); p.extend(crc(&p).to_le_bytes()); p }
+
+    #[test]
+    fn sizes_in_both_languages() {
+        for (english, small, large) in [(false, "2 KO", "1,5 MO"), (true, "2 KB", "1.5 MB")] { crate::lang::set(english); assert_eq!((size(2048).as_str(), size(1_572_864).as_str()), (small, large)); }
+    }
 
     #[test]
     fn patches() {
