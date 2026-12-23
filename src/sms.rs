@@ -1,7 +1,7 @@
 //! The Master System around its processor: memory map, cartridges, sockets, interrupts, and the clock that drives everything.
 //! The clock counts those of the processor: 228 for each line of the picture.
 use crate::lang::tr;
-use crate::{asm::Asm, carts::{crc, Chip, Kind, Plug}, jit::{Jit, MARKS}, psg::{self, Level, Psg}, vdp, z80::{self, Bus, Cpu, Map, ELSEWHERE, STEP}};
+use crate::{asm::Asm, carts::{crc, Chip, Kind, Plug}, cheats::Poke, jit::{Jit, MARKS}, psg::{self, Level, Psg}, vdp, z80::{self, Bus, Cpu, Map, ELSEWHERE, STEP}};
 use std::alloc::{alloc_zeroed, dealloc, handle_alloc_error, Layout};
 
 // Places in `mem`.
@@ -55,6 +55,8 @@ pub struct Sms {
     /// Choices of the player.
     pub all: bool, pub fm: bool, pub pal: bool, pub crop: bool, pub glasses: u8, /** Lines more for the processor. */ pub boost: u32,
     odd: bool, fresh: bool,
+    /// Cheat codes; and each 1K of the addresses of the game that they change, as the processor sees it.
+    pokes: Vec<Poke>, masks: Vec<(usize, Box<[u8; 0x400]>)>,
     /// One instruction at a time, always: slower, to check the blocks against.
     pub step: bool,
     pub early: usize,
@@ -100,6 +102,8 @@ impl Console {
             (&raw mut (*p).dots).write(vec![0; W * H]);
             (&raw mut (*p).shown).write(vec![0; W * H]);
             (&raw mut (*p).eyes).write([vec![0; W * H], vec![0; W * H]]);
+            (&raw mut (*p).pokes).write(vec![]);
+            (&raw mut (*p).masks).write(vec![]);
             let mut c = Console(p);
             (c.aim, c.all, c.fm) = ([-1; 2], true, true);
             c.reset();
@@ -113,6 +117,7 @@ impl Console {
         self.io.pressed = self.keys;
         if new & PAUSE != 0 { self.interrupt(0x66, 11); }
         self.hands();
+        self.hold();
         let f = self.io.frame;
         let mut out = vec![];
         while self.io.frame == f { unsafe { run(self.0, &mut out); } }
@@ -144,6 +149,37 @@ impl Sms {
         self.jit.flush();
         self.marks.fill(0);
         self.explore();
+    }
+
+    // ---- Cheat codes ----
+    /// Between two pictures.
+    pub fn cheat(&mut self, pokes: Vec<Poke>) {
+        let mut blocks: Vec<usize> = pokes.iter().filter(|p| p.at < 0xC000).map(|p| p.at as usize >> 10).collect();
+        blocks.sort();
+        blocks.dedup();
+        self.pokes = pokes;
+        self.masks = blocks.into_iter().map(|b| (b, Box::new([0; 0x400]))).collect();
+        self.restored();
+        // Numbers of the game are inside the native code.
+        self.fresh = true;
+    }
+    /// The memory that codes keep at a value, written again for each picture.
+    fn hold(&mut self) {
+        for k in 0..self.pokes.len() {
+            let (p, page) = (self.pokes[k], self.map.wr[self.pokes[k].at as usize >> 10]);
+            let at = if p.at >= 0xC000 { RAM + (p.at as usize & 0x1FFF) } else if page != 0 { page.wrapping_add(p.at as usize) - self.mem.as_ptr() as usize } else { continue };
+            let v = p.over(self.mem[at]);
+            if v != self.mem[at] { self.store(at, v); }
+        }
+    }
+    /// The 8K number `k` was just placed: what codes change in it is seen in a copy.
+    fn mask(&mut self, k: usize) {
+        for (b, copy) in self.masks.iter_mut().filter(|m| m.0 >> 3 == k) {
+            if self.map.wr[*b] != 0 { continue; }
+            copy.copy_from_slice(unsafe { std::slice::from_raw_parts(self.map.rd[*b].wrapping_add(*b * 0x400) as *const u8, 0x400) });
+            for p in self.pokes.iter().filter(|p| p.at as usize >> 10 == *b) { let v = &mut copy[p.at as usize & 0x3FF]; *v = p.over(*v); }
+            self.map.rd[*b] = (copy.as_ptr() as usize).wrapping_sub(*b * 0x400);
+        }
     }
 
     // ---- Memory map ----
@@ -181,6 +217,7 @@ impl Sms {
         self.cpu.banks[k * 8..k * 8 + 8].fill(page << 16);
         // The vectors of interrupts never leave.
         if k == 0 && self.kind.chip == Chip::Sega { self.map.rd[0] = self.rom.as_ptr() as usize; self.cpu.banks[0] = 0; }
+        self.mask(k);
         // The code that asked may be gone.
         if (self.cpu.key & 0xFFFF) as usize >> 13 == k { self.cpu.next = 0; }
     }
@@ -549,7 +586,7 @@ impl Sms {
         // The page of the key, which may not be the one there now.
         let page = (key >> 16 & 0x1FFF) as usize;
         let base = |at: u16| (page + (at as usize >> 13)).wrapping_sub(start as usize >> 13).wrapping_mul(0x2000) + (at as usize & 0x1FFF);
-        let code = |at: u16| match edge { Some((low, top)) if (low..=top).contains(&at) => self.rom.get(base(at)).copied().unwrap_or(0xFF), _ => self.peek(at) };
+        let code = |at: u16| match edge { Some((low, top)) if (low..=top).contains(&at) => self.pokes.iter().filter(|p| p.at == at).fold(self.rom.get(base(at)).copied().unwrap_or(0xFF), |v, p| p.over(v)), _ => self.peek(at) };
         let len = z80::translate(self.bus, j, a, key, &code, edge, &self.cpu.banks, out);
         if edge.is_some() { return (None, len); }
         let place = self.map.rd[start as usize >> 10].wrapping_add(start as usize).wrapping_sub(self.mem.as_ptr() as usize);

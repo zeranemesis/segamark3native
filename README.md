@@ -6,7 +6,7 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.2.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.3.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -40,7 +40,18 @@ Les mods de tous les jeux y sont rangés du plus lourd au plus léger, avec leur
 - VIDER LES IMAGES GARDEES : les jaquettes et badges reviennent d'internet quand ils sont affichés.
 - Un mod posé à côté du jeu n'est jamais supprimé par le programme.
 
-Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, états, mods, images).
+Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, états, codes de triche, mods, images).
+
+## Codes de triche
+
+En jeu : Échap, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr l'efface, AJOUTER UN CODE en demande un nouveau et son nom.
+
+- Game Genie : `123-456` ou `123-456-789`. Il change le programme du jeu, sans toucher au fichier.
+- Action Replay : `00C0-A103`. Il garde une valeur en mémoire, réécrite à chaque image.
+- Adresse et valeur : `C0A1:03`, ou `4123?3E:00` pour ne changer que la valeur `3E`.
+
+Aucun code n'est fourni. Ceux de chaque jeu, et de chaque mod, sont dans `%APPDATA%\segamark3native\triches\Jeu.sms.txt`, un par ligne avec son nom ; `- ` devant un code l'arrête.
+Certains codes n'agissent qu'au début d'une partie : RECOMMENCER les prend en compte. Un mauvais code peut bloquer le jeu : il suffit de l'arrêter puis de recommencer.
 
 ## Réglages
 
@@ -82,6 +93,7 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `console.rs`, `filter.rs`, `ui.rs`, `win.rs`, `zip.rs` | états, filtres, menus, fenêtre, archives |
 | `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
+| `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
 | `mods.rs` | patchs, GameBanana et espace disque |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
 | `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |

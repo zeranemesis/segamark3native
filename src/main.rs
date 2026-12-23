@@ -1,7 +1,7 @@
 //! segamark3native: Master System games turned into native code in memory, then run. No emulated processor, nothing of a game on the disk.
 #![windows_subsystem = "windows"]
 #![allow(function_casts_as_integer)]
-mod art; mod asm; mod bench; mod carts; mod console; mod filter; mod fm; mod image; mod jit; mod lang; mod mods; mod net; mod psg; mod ra; mod sms; mod ui; mod vdp; mod win; mod z80; mod zip;
+mod art; mod asm; mod bench; mod carts; mod cheats; mod console; mod filter; mod fm; mod image; mod jit; mod lang; mod mods; mod net; mod psg; mod ra; mod sms; mod ui; mod vdp; mod win; mod z80; mod zip;
 #[cfg(test)] mod check;
 
 /// Windows would run a program it finds unimportant on its slowest cores, or stretch its waits.

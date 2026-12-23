@@ -1,6 +1,6 @@
 //! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
 use crate::lang::{tr, trf};
-use crate::{art::Art, carts::Plug, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
+use crate::{art::Art, carts::Plug, cheats, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
 const RATE: u32 = 48000;
@@ -228,6 +228,8 @@ fn state_path(id: &str, slot: usize) -> PathBuf { save_path(id, &format!("{}.eta
 fn latest(id: &str) -> Option<usize> {
     (0..ui::SLOTS).filter_map(|k| Some((std::fs::metadata(state_path(id, k)).ok()?.modified().ok()?, k))).max().map(|l| l.1)
 }
+/// Cheat codes of a game, one on each line.
+fn cheats_path(id: &str) -> PathBuf { config_path().with_file_name("triches").join(format!("{id}.txt")) }
 /// Size of the pictures kept with the states, whatever the game shows then.
 const SHOT: (usize, usize) = (256, 192);
 /// A state, then its picture.
@@ -502,6 +504,10 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             Err(_) => w.say(tr("ETAT ILLISIBLE", "STATE CANNOT BE READ")),
         }
     };
+    let mut codes = cheats::read(&String::from_utf8_lossy(&std::fs::read(cheats_path(id)).unwrap_or_default()));
+    let on = cheats::pokes(&codes);
+    if !on.is_empty() { w.say(&trf!("CODES DE TRICHE ACTIFS: {}", "CHEAT CODES ON: {}", on.len())); }
+    c.cheat(on);
     tune(c, cfg);
     w.effect = None;
     w.ra.open(cfg, e);
@@ -528,6 +534,11 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             stale = u32::MAX;
             w.pad_input();
             let choice = p.update(&w.input, cfg, &w.ra.book);
+            if p.cheats != codes {
+                codes = p.cheats.clone();
+                c.cheat(cheats::pokes(&codes));
+                if write_whole(&cheats_path(id), cheats::write(&codes).as_bytes()).is_err() { w.say(tr("CODES NON ENREGISTRES", "CODES NOT SAVED")); }
+            }
             let wide = fit(ui::W as i32, ui::H as i32, shape(&c.source())).2 as usize;
             screen.fill(0);
             ui::picture(&mut screen, &c.source(), ((ui::W - wide) / 2, 0, wide, ui::H), true);
@@ -571,7 +582,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         let (back, fast) = (held(0x08, w.pad.pull[0]), held(0x09, w.pad.pull[1]));
         // Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
-        if w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot)); }
+        if w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot, codes.clone())); }
         combo = both;
         let keys = b & !stale;
         // Three times faster than it was played.

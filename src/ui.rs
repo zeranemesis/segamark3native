@@ -1,7 +1,7 @@
 //! Launcher, pause menu, saved states, achievements and settings.
 //! Nothing here depends on Windows, so that every screen can be drawn and tested anywhere.
 use crate::lang::{self, tr, trf};
-use crate::{filter::{blend, share, Source, names}, mods::{self, Ask, Page as Mods, Pick}, ra::Book, zip::Entry};
+use crate::{cheats::{self, Cheat}, filter::{blend, share, Source, names}, mods::{self, Ask, Page as Mods, Pick}, ra::Book, zip::Entry};
 use std::{collections::HashMap, path::{Path, PathBuf}};
 
 pub const W: usize = 640;
@@ -575,15 +575,68 @@ impl Trophies {
     }
 }
 
+/// The cheat codes of the game. `new`: the code and the name being typed.
+struct Codes { at: usize, new: Option<[String; 2]>, wrong: bool }
+impl Codes {
+    /// Lines on the screen.
+    const TALL: usize = 14;
+    /// True once left.
+    fn update(&mut self, i: &Input, l: &mut Vec<Cheat>) -> bool {
+        if let Some(new) = &mut self.new {
+            if i.back { *self = Codes { at: l.len(), new: None, wrong: false }; return false; }
+            if let Some(f) = new.get_mut(self.at) {
+                if i.erase { f.pop(); }
+                let most = [14, 40][self.at];
+                f.extend(i.text.chars().filter(|c| self.at == 1 || !c.is_whitespace()).take(most - f.chars().count().min(most)));
+            }
+            if !i.ok { self.at = step(self.at, 3, i); }
+            else if self.at < 2 { self.at += 1; }
+            else if cheats::decode(&new[0]).is_none() { (self.at, self.wrong) = (0, true); }
+            else {
+                l.push(Cheat { code: new[0].to_uppercase(), name: new[1].trim().into(), on: true });
+                *self = Codes { at: l.len() - 1, new: None, wrong: false };
+            }
+            return false;
+        }
+        if i.back { return true; }
+        if self.at >= l.len() { if i.ok { *self = Codes { at: 0, new: Some(Default::default()), wrong: false }; return false; } }
+        else if i.erase || i.key == Some(0x2E) { l.remove(self.at); }
+        else if i.ok || i.left || i.right { l[self.at].on ^= true; }
+        self.at = step(self.at, l.len() + 1, i);
+        false
+    }
+    fn draw(&self, s: &mut Screen, l: &[Cheat], tick: u32) {
+        if let Some(new) = &self.new {
+            let field = |k: usize| { let t = format!("{}{}", new[k], if self.at == k && tick / 20 % 2 == 0 { "_" } else { "" }); let n = t.chars().count(); t.chars().skip(n.saturating_sub(26)).collect::<String>() };
+            menu(s, tr("NOUVEAU CODE", "NEW CODE"), &[("CODE".into(), field(0)), (tr("NOM", "NAME").into(), field(1)), (tr("AJOUTER", "ADD").into(), String::new())], self.at, tick);
+            if self.wrong { middle(s, 320, 120, tr("CE CODE N'EST PAS VALABLE", "THIS CODE IS NOT VALID"), GOLD); }
+            for (k, t) in ["GAME GENIE: 123-456  123-456-789", "ACTION REPLAY: 00C0-A103", tr("ADRESSE ET VALEUR: C0A1:03", "ADDRESS AND VALUE: C0A1:03")].into_iter().enumerate() { middle(s, 320, 236 + k as i32 * 14, t, PALE); }
+            return;
+        }
+        let mut lines: Vec<_> = l.iter().enumerate().map(|(k, c)| {
+            let state = if cheats::decode(&c.code).is_none() { tr("ILLISIBLE", "UNREADABLE") } else if c.on { tr("ACTIF", "ON") } else { tr("ARRETE", "OFF") };
+            (fitted(if c.name.is_empty() { &c.code } else { &c.name }, 27, (k == self.at).then_some(tick)), state.to_string())
+        }).collect();
+        lines.push((tr("AJOUTER UN CODE", "ADD A CODE").into(), String::new()));
+        let from = (self.at + 1).saturating_sub(Self::TALL);
+        menu(s, tr("CODES DE TRICHE", "CHEAT CODES"), &lines[from..lines.len().min(from + Self::TALL)], self.at - from, tick);
+        if let Some(c) = l.get(self.at) {
+            middle(s, 320, 326, &fitted(&c.code, 40, Some(tick)), GOLD);
+            middle(s, 320, 342, tr("ENTREE:ACTIVER OU ARRETER  SUPPR:EFFACER  ECHAP:RETOUR", "ENTER:ON OR OFF  DEL:DELETE  ESC:BACK"), PALE);
+        }
+    }
+}
+
 #[derive(PartialEq, Debug)]
 pub enum Choice { Stay, Resume, Save(usize), Load(usize), Reset, Quit }
 /// Menu shown over a paused game.
-pub struct Pause { at: usize, settings: Option<Settings>, picker: Option<Picker>, trophies: Option<Trophies>, slots: Slots, slot: usize, from_launcher: bool }
+pub struct Pause { at: usize, settings: Option<Settings>, picker: Option<Picker>, trophies: Option<Trophies>, codes: Option<Codes>, slots: Slots, slot: usize, from_launcher: bool, /** Cheat codes of the game. */ pub cheats: Vec<Cheat> }
 impl Pause {
     /// `slot`: the last place used.
-    pub fn new(from_launcher: bool, slots: Slots, slot: usize) -> Pause { Pause { at: 0, settings: None, picker: None, trophies: None, slots, slot, from_launcher } }
+    pub fn new(from_launcher: bool, slots: Slots, slot: usize, cheats: Vec<Cheat>) -> Pause { Pause { at: 0, settings: None, picker: None, trophies: None, codes: None, slots, slot, from_launcher, cheats } }
     pub fn update(&mut self, i: &Input, c: &mut Config, book: &Book) -> Choice {
         if let Some(p) = &mut self.settings { if p.update(i, c) { self.settings = None; } return Choice::Stay; }
+        if let Some(p) = &mut self.codes { if p.update(i, &mut self.cheats) { self.codes = None; } return Choice::Stay; }
         if let Some(t) = &mut self.trophies {
             t.tick += 1;
             let (at, last) = (t.at, book.list.len().saturating_sub(1));
@@ -608,12 +661,13 @@ impl Pause {
                 0 => return Choice::Resume,
                 1 | 2 => { self.picker = Some(Picker::new(self.at == 1, self.slot)); return Choice::Stay; }
                 3 => { if !book.list.is_empty() { self.trophies = Some(Trophies { at: 0, tick: 0, open: 0, glide: 0.0 }); } }
-                4 => self.settings = Some(Settings::new()),
-                5 => return Choice::Reset,
+                4 => { self.codes = Some(Codes { at: 0, new: None, wrong: false }); return Choice::Stay; }
+                5 => self.settings = Some(Settings::new()),
+                6 => return Choice::Reset,
                 _ => return Choice::Quit,
             }
         }
-        self.at = step(self.at, 7, i);
+        self.at = step(self.at, 8, i);
         Choice::Stay
     }
     /// Pictures to look for: the badges on the screen and just below.
@@ -625,11 +679,13 @@ impl Pause {
     /// Over the picture of the game, `shape` dots large.
     pub fn draw(&self, s: &mut Screen, c: &Config, title: &str, shape: (usize, usize), (book, badges): (&Book, &Pictures), tick: u32) {
         if let Some(p) = &self.settings { return p.draw(s, c, tick); }
+        if let Some(p) = &self.codes { return p.draw(s, &self.cheats, tick); }
         if let Some(p) = &self.picker { return p.draw(s, &self.slots, shape); }
         if let Some(t) = &self.trophies { return t.draw(s, book, badges); }
         let won = if c.token.is_empty() { tr("NON CONNECTE", "NOT CONNECTED").into() } else if book.list.is_empty() { tr("AUCUN", "NONE").into() } else { format!("{}/{}", book.got(), book.list.len()) };
+        let on = match cheats::pokes(&self.cheats).len() { 0 => String::new(), n => trf!("{n} ACTIF{}", "{n} ON{}", if n > 1 && !lang::english() { "S" } else { "" }) };
         let quit = if self.from_launcher { tr("RETOUR AU LANCEUR", "BACK TO THE LAUNCHER") } else { tr("QUITTER", "QUIT") };
-        let lines = [(tr("REPRENDRE", "RESUME"), ""), (tr("SAUVER L'ETAT", "SAVE STATE"), "F5"), (tr("CHARGER L'ETAT", "LOAD STATE"), "F7"), (tr("SUCCES", "ACHIEVEMENTS"), won.as_str()), (tr("REGLAGES", "SETTINGS"), ""), (tr("RECOMMENCER", "RESTART"), ""), (quit, "")].map(|l| (l.0.to_string(), l.1.to_string()));
+        let lines = [(tr("REPRENDRE", "RESUME"), ""), (tr("SAUVER L'ETAT", "SAVE STATE"), "F5"), (tr("CHARGER L'ETAT", "LOAD STATE"), "F7"), (tr("SUCCES", "ACHIEVEMENTS"), won.as_str()), (tr("CODES DE TRICHE", "CHEAT CODES"), on.as_str()), (tr("REGLAGES", "SETTINGS"), ""), (tr("RECOMMENCER", "RESTART"), ""), (quit, "")].map(|l| (l.0.to_string(), l.1.to_string()));
         menu(s, title, &lines, self.at, tick);
         middle(s, 320, 280, tr("EN JEU, TENIR TAB: AVANCE RAPIDE", "IN GAME, HOLD TAB: FAST FORWARD"), PALE);
         middle(s, 320, 296, tr("TENIR RETOUR ARRIERE: REVENIR EN ARRIERE", "HOLD BACKSPACE: REWIND"), PALE);
@@ -1181,7 +1237,7 @@ mod tests {
     #[test]
     fn settings_survive_a_restart() {
         let mut c = Config { dir: "C:\\Jeux = SMS".into(), ..Config::default() };
-        let mut p = Pause::new(false, Default::default(), 0);
+        let mut p = Pause::new(false, Default::default(), 0, vec![]);
         let b = Book::default();
         let mut press = |c: &mut Config, f: fn(&mut Input)| { let mut i = Input::default(); f(&mut i); p.update(&i, c, &b) };
         for _ in 0..3 { press(&mut c, |i| i.up = true); } press(&mut c, |i| i.ok = true); // settings
@@ -1209,7 +1265,7 @@ mod tests {
     fn a_state_goes_to_its_place() {
         let slot = || Some(Slot { shot: vec![0x123456; 160 * 144], wide: 160, age: 90 });
         let mut c = Config::default();
-        let mut p = Pause::new(false, [slot(), None, slot(), None, None, None], 0);
+        let mut p = Pause::new(false, [slot(), None, slot(), None, None, None], 0, vec![]);
         let mut s = blank();
         let b = book();
         let mut press = |f: fn(&mut Input)| { let mut i = Input::default(); f(&mut i); let r = p.update(&i, &mut c, &b); p.draw(&mut s, &c, "JEU", (160, 144), (&b, &Pictures::new()), 0); r };
@@ -1229,6 +1285,27 @@ mod tests {
         // From the last line: its badges and those of the two lines above, after the picture of the game.
         assert_eq!(p.wanted(&b).len(), 1 + 30 - 2 * 7);
         assert!(s.contains(&GOLD));
+    }
+
+    #[test]
+    fn a_cheat_code_is_typed_then_deleted() {
+        let mut c = Config::default();
+        let mut p = Pause::new(false, Default::default(), 0, cheats::read("0100:07 Un nom vraiment trop long pour tenir sur la ligne\n- BONJOUR"));
+        let (mut s, b) = (blank(), Book::default());
+        let mut press = |f: fn(&mut Input)| { let mut i = Input::default(); f(&mut i); p.update(&i, &mut c, &b); p.draw(&mut s, &c, "JEU", (160, 144), (&b, &Pictures::new()), 0); cheats::write(&p.cheats) };
+        for _ in 0..4 { press(|i| i.down = true); } press(|i| i.ok = true);
+        assert!(press(|i| i.ok = true).starts_with("- 0100:07 Un"));
+        press(|i| i.up = true); press(|i| i.ok = true);
+        // A wrong one is not added.
+        press(|i| i.text = "c0a1:0".into()); press(|i| i.up = true);
+        assert_eq!(press(|i| i.ok = true).lines().count(), 2);
+        press(|i| i.text = " 3".into()); press(|i| i.ok = true); press(|i| i.text = "Vies infinies".into()); press(|i| i.ok = true);
+        assert!(press(|i| i.ok = true).ends_with("- BONJOUR\nC0A1:03 Vies infinies\n"));
+        press(|i| i.up = true); press(|i| i.key = Some(0x2E)); press(|i| i.up = true);
+        assert_eq!(press(|i| i.erase = true), "C0A1:03 Vies infinies\n");
+        press(|i| i.back = true);
+        for _ in 0..30 { p.cheats.push(p.cheats[0].clone()); }
+        for k in 0..31 { Codes { at: k, new: None, wrong: false }.draw(&mut s, &p.cheats, 0); }
     }
 
     #[test]
