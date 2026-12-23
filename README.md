@@ -1,0 +1,106 @@
+# segamark3native
+
+Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Windows, dans un seul lanceur. Écrit en Rust, sans dépendance.
+
+**Aucun jeu n'est inclus**, ni aucun code de Sega : il te faut tes propres copies.
+
+## Démarrer
+
+Télécharger `segamark3native-0.1.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
+
+- Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
+- Ou déposer un jeu, un zip ou un dossier sur le programme.
+- Joueur 1 : flèches, W et X, Entrée pour PAUSE. Joueur 2 : I J K L, G et H. Tout se change dans RÉGLAGES, TOUCHES.
+- Pistolet, molette et boule : la souris, dans les jeux qui s'en servent.
+- Échap en jeu : menu, réglages et RETOUR AU LANCEUR. Échap dans le lanceur : quitter. F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
+  Tab : accéléré. Retour arrière : remonter le temps.
+- Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre, et ce choix est gardé.
+- Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
+- Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
+
+## Mods
+
+Dans le lanceur, choisir un jeu puis MODS. Un mod peut venir :
+
+- de GameBanana : le lanceur cherche le jeu et montre les mods en images. Entrée ouvre la page du mod : image, auteur, description,
+  et la taille de chaque fichier avant de l'installer. Seuls les fichiers que l'antivirus du site a déclarés sains sont proposés ;
+- d'ailleurs : poser `Jeu.ips` ou `Jeu - Nom.bps` à côté du jeu, ou n'importe quel nom dans `%APPDATA%\segamark3native\mods\Jeu.sms`.
+
+Patchs IPS, BPS et UPS, ou jeu `.sms` complet, seuls ou dans une archive zip, 7z ou rar. Tout est appliqué en mémoire :
+le jeu d'origine n'est jamais modifié, et chaque mod a ses propres sauvegardes et états.
+Un BPS ou un UPS refuse un jeu d'une autre version ; un IPS ne peut pas le savoir. Non géré : xdelta.
+
+### Espace disque
+
+MODS puis ESPACE DISQUE : place prise par les mods, les images et les parties, et place libre du disque.
+Les mods de tous les jeux y sont rangés du plus lourd au plus léger, avec leur image et leur description.
+
+- Entrée, ou Suppr dans la liste d'un jeu : supprimer un mod, après une question. C'est définitif.
+- VIDER LES IMAGES GARDEES : les jaquettes et badges reviennent d'internet quand ils sont affichés.
+- Un mod posé à côté du jeu n'est jamais supprimé par le programme.
+
+Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, états, mods, images).
+
+## Réglages
+
+Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
+Au choix : filtres (xBR, télé, écran LCD), bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
+images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
+Le son FM, la cadence et la console changent au prochain départ du jeu.
+
+## Jaquettes
+
+Celles du projet libretro, sur GitHub : pour chaque jeu affiché, le lanceur y demande l'image de son nom, puis la garde en petit
+(environ 100 Ko). Sans image, il dessine la cartouche. Le réglage « JAQUETTES (INTERNET) » arrête ces demandes.
+
+## RetroAchievements
+
+Réglages, RETROACHIEVEMENTS : nom et mot de passe du compte. Le mot de passe est envoyé une fois au site, jamais écrit ;
+le jeton reçu est gardé en clair dans les réglages, et « SE DECONNECTER » l'efface. Sans compte, rien n'est envoyé à RetroAchievements.
+Mode « softcore » seulement. Un succès gagné sans réseau est gardé et envoyé plus tard.
+Le site ne connaît pas ce programme : il peut refuser les succès tant qu'il ne l'a pas accepté.
+
+## État
+
+Version jeune. Les 1089 jeux essayés démarrent tous dans un essai automatique d'environ 25 secondes, sans refus, blocage ni panne.
+**Ce n'est pas une garantie sur tout le jeu** : aucun n'a été fini.
+
+- 119 n'ont fait aucun son pendant l'essai, sans qu'on ait vérifié un par un si c'est normal.
+- 12 restent figés ou vides, surtout des programmes de test et des démos ; le prototype v1.0 de Gekioko PunPun Maru reste noir.
+- Manettes, visée à la souris et connexion à RetroAchievements encore peu essayées.
+
+## Comment
+
+| Fichier | Rôle |
+|---|---|
+| `sms.rs` | plan mémoire, horloge, ports, manettes, pistolet, molette, boule |
+| `carts.rs` | puces des cartouches, accessoire et pays de chaque jeu |
+| `z80.rs` | traducteur du processeur |
+| `jit.rs`, `asm.rs` | code natif en mémoire et liens entre blocs ; assembleur x64 |
+| `vdp.rs`, `psg.rs`, `fm.rs` | image, son, son FM |
+| `console.rs`, `filter.rs`, `ui.rs`, `win.rs`, `zip.rs` | états, filtres, menus, fenêtre, archives |
+| `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
+| `mods.rs` | patchs, GameBanana et espace disque |
+| `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
+| `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |
+
+Aucune instruction d'un jeu n'est interprétée : les blocs sont cherchés et traduits en avance au chargement,
+et ceux qui n'ont pas pu être trouvés le sont à leur première exécution.
+
+## Construire et vérifier
+
+    cargo build --release
+    cargo test --release
+    target\release\segamark3native.exe --bench jeu.sms 600 image.bmp
+    python tests/collection.py "../Master System" sortie
+
+La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
+
+Non géré : jeux Game Gear et SG-1000, Graphic Board, codes de triche, jeu en réseau, classements et mode « hardcore » de RetroAchievements.
+
+## Licences
+
+Le son FM suit emu2413 et les règles des succès suivent rcheevos : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
+
+Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.

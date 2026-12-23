@@ -1,0 +1,418 @@
+//! Mods: patches laid over a game in memory, never on its file, or whole games that take its place.
+//! Beside the game, in the folder of the mods, or from GameBanana; and the room they take on the disk.
+use crate::{carts::crc, ra::Json, win::write_whole, zip::{self, Entry}};
+use std::{fs, path::{Path, PathBuf}};
+
+// ---- Patches ----
+const KINDS: [&str; 3] = ["ips", "bps", "ups"];
+/// Larger than any game.
+const MOST: u64 = 64 << 20;
+fn is_patch(name: &str) -> bool { name.trim_end().rsplit_once('.').is_some_and(|e| KINDS.contains(&e.1.to_ascii_lowercase().as_str())) }
+
+/// What a mod may be, by its name; Macs put a shadow beside each file.
+fn wanted(name: &str) -> bool { let n = name.trim_end().rsplit(['/', '\\']).next().unwrap_or(""); !n.starts_with("._") && (is_patch(n) || n.to_ascii_lowercase().ends_with(".sms")) }
+/// Whether it is a whole game: neither a page of text, nor data for the tools of the author.
+fn game(d: &[u8]) -> bool { d.get(0x7FF0..0x7FF8) == Some(b"TMR SEGA") || d.len() >= 0x2000 && matches!(d.len() % 0x2000, 0 | 512) && d.contains(&0) }
+fn patch(d: &[u8]) -> bool { [&b"PATCH"[..], b"BPS1", b"UPS1"].iter().any(|h| d.starts_with(h)) }
+
+/// The game to play with this mod.
+pub fn play(rom: &[u8], with: Vec<u8>) -> Result<Vec<u8>, String> { if !patch(&with) && game(&with) { Ok(with) } else { apply(rom, &with) } }
+
+/// The game once changed by a patch.
+fn apply(rom: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
+    if let Some(p) = patch.strip_prefix(b"PATCH") { return ips(rom, p).ok_or("PATCH ILLISIBLE".into()); }
+    let beat = patch.starts_with(b"BPS1");
+    if !beat && !patch.starts_with(b"UPS1") || patch.len() < 16 { return Err("PATCH ILLISIBLE".into()); }
+    // Both end with the sums of the game before, the game after, and the patch itself.
+    let end = patch.len() - 12;
+    let sum = |k: usize| patch[end + k * 4..].iter().take(4).rev().fold(0, |v, &b| v << 8 | b as u32);
+    if sum(2) != crc(&patch[..end + 8]) { return Err("PATCH ILLISIBLE".into()); }
+    if sum(0) != crc(rom) { return Err("CE PATCH EST POUR UNE AUTRE VERSION DU JEU".into()); }
+    let p = &patch[4..end];
+    if beat { bps(rom, p) } else { ups(rom, p) }.filter(|o| crc(o) == sum(1)).ok_or("PATCH ILLISIBLE".into())
+}
+/// Places and what goes there; no sum to tell whether it is the right game.
+fn ips(rom: &[u8], mut p: &[u8]) -> Option<Vec<u8>> {
+    let mut out = rom.to_vec();
+    let mut take = |n: usize| { let (a, b) = p.split_at_checked(n)?; p = b; Some(a) };
+    let big = |b: &[u8]| b.iter().fold(0, |v, &b| v << 8 | b as usize);
+    loop {
+        let at = take(3)?;
+        if at == b"EOF" {
+            // The game may be cut there.
+            if let Some(n) = take(3) { out.truncate(big(n)); }
+            return Some(out);
+        }
+        let at = big(at);
+        let n = big(take(2)?);
+        let (n, d) = if n == 0 { (big(take(2)?), take(1)?) } else { (n, take(n)?) };
+        if out.len() < at + n { out.resize(at + n, 0); }
+        for (o, v) in out[at..at + n].iter_mut().zip(d.iter().cycle()) { *o = *v; }
+    }
+}
+/// A number of BPS and UPS.
+fn number(p: &mut &[u8]) -> Option<u64> {
+    let (mut v, mut unit) = (0u64, 1u64);
+    loop {
+        let (&b, rest) = p.split_first()?;
+        *p = rest;
+        v = v.checked_add((b as u64 & 127).checked_mul(unit)?)?;
+        if b & 128 != 0 { return Some(v); }
+        unit = unit.checked_mul(128)?;
+        v = v.checked_add(unit)?;
+    }
+}
+fn bps(rom: &[u8], mut p: &[u8]) -> Option<Vec<u8>> {
+    let p = &mut p;
+    let (from, to, note) = (number(p)?, number(p)?, number(p)?);
+    if from != rom.len() as u64 || to > MOST { return None; }
+    *p = p.get(note as usize..)?;
+    let mut out = Vec::with_capacity(to as usize);
+    // Where the last copies from the game and from the result ended.
+    let mut at = [0i64; 2];
+    while !p.is_empty() {
+        let v = number(p)?;
+        let n = (v >> 2) as usize + 1;
+        if n as u64 > to - out.len() as u64 { return None; }
+        match v & 3 {
+            0 => out.extend(rom.get(out.len()..out.len() + n)?),
+            1 => { out.extend(p.get(..n)?); *p = &p[n..]; }
+            k => {
+                let (d, a) = (number(p)?, &mut at[k as usize - 2]);
+                *a = a.checked_add(if d & 1 != 0 { -((d >> 1) as i64) } else { (d >> 1) as i64 })?;
+                let start = usize::try_from(*a).ok()?;
+                if k == 2 { out.extend(rom.get(start..start.checked_add(n)?)?); }
+                // It may read what it has just written.
+                else { for i in start..start.checked_add(n)? { out.push(*out.get(i)?); } }
+                *a += n as i64;
+            }
+        }
+    }
+    (out.len() as u64 == to).then_some(out)
+}
+fn ups(rom: &[u8], mut p: &[u8]) -> Option<Vec<u8>> {
+    let p = &mut p;
+    let (from, to) = (number(p)?, number(p)?);
+    if from != rom.len() as u64 || to > MOST { return None; }
+    let mut out = rom.to_vec();
+    out.resize(to as usize, 0);
+    let mut at = 0usize;
+    while !p.is_empty() {
+        at = at.checked_add(number(p)? as usize)?;
+        loop {
+            let (&x, rest) = p.split_first()?;
+            *p = rest;
+            // Past the end, only what the game had there.
+            if let Some(o) = out.get_mut(at) { *o ^= x; }
+            at += 1;
+            if x == 0 { break; }
+        }
+    }
+    Some(out)
+}
+
+// ---- Choosing ----
+/// What a line of the menu does.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Pick { Play(PathBuf), Ask(Ask), Delete(PathBuf) }
+/// What takes a while: the mods of the game at GameBanana, a mod and its files, one of them; what fills the disk, or less of it.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Ask { Mods, Files(u32, String), Install { id: u32, file: String, title: String, picture: String, about: String }, Disk, /** Then the page of the disk, or the one of the game. */ Delete(PathBuf, bool) }
+/// `picture`: its path at GameBanana, `disk:` and a file, or nothing. `note`: at the end of the line.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Item { pub name: String, pub note: String, pub pick: Pick, pub picture: String, pub about: String }
+/// Its picture and its words stand for the lines that have none.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Page { pub title: String, pub list: Vec<Item>, pub picture: String, pub about: String, /** Pictures side by side. */ pub gallery: bool }
+fn line(name: &str, about: &str, pick: Pick) -> Item { Item { name: name.into(), note: String::new(), pick, picture: String::new(), about: about.into() } }
+/// Text as part of an address.
+pub fn code(t: &str) -> String { t.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect() }
+fn stem(p: &Path) -> String { p.file_stem().unwrap_or_default().to_string_lossy().into_owned() }
+fn inside(d: &Path) -> Vec<PathBuf> { let mut l: Vec<PathBuf> = fs::read_dir(d).into_iter().flatten().flatten().map(|f| f.path()).collect(); l.sort(); l }
+
+// ---- On the disk ----
+fn size(n: u64) -> String { match n { 0..1_024_000 => format!("{} KO", n.div_ceil(1024)), 1_024_000..1_048_576_000 => format!("{:.1} MO", n as f64 / 1_048_576.0), _ => format!("{:.1} GO", n as f64 / 1_073_741_824.0) }.replace('.', ",") }
+fn weight(p: &Path) -> u64 { let Ok(m) = fs::symlink_metadata(p) else { return 0 }; if m.is_dir() { inside(p).iter().map(|f| weight(f)).sum() } else { m.len() } }
+/// Bytes left on the disk of a folder.
+fn free(dir: &Path) -> u64 {
+    #[link(name = "kernel32")]
+    extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, mine: *mut u64, all: *mut u64, left: *mut u64) -> i32; }
+    // The folder may not be there yet: its disk is.
+    let at = dir.ancestors().find(|p| p.is_dir()).unwrap_or(dir);
+    let name: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(at.as_os_str()).chain([0]).collect();
+    let (mut mine, mut all, mut left) = (0, 0, 0);
+    unsafe { GetDiskFreeSpaceExW(name.as_ptr(), &mut mine, &mut all, &mut left); }
+    mine
+}
+/// The words and the picture kept beside a mod.
+fn beside(p: &Path) -> [PathBuf; 2] { ["txt", "jpg"].map(|e| p.with_extension(e)) }
+/// A mod at hand, with all it takes on the disk.
+fn kept(p: PathBuf, name: String, pick: Pick) -> Item {
+    let [words, picture] = beside(&p);
+    let about = fs::read(&words).map(|d| String::from_utf8_lossy(&d[..d.len().min(8000)]).into_owned()).unwrap_or_default();
+    Item { name, note: size(weight(&p) + weight(&words) + weight(&picture)), pick, picture: if picture.is_file() { format!("disk:{}", picture.display()) } else { String::new() }, about }
+}
+/// Mods at hand: `Game.ips` or `Game - Name.bps` beside the game, or anything in its own folder below `dir`.
+pub fn local(e: &Entry, dir: &Path) -> Page {
+    let mut all: Vec<_> = inside(&dir.join(e.id())).into_iter().filter(|p| wanted(&p.to_string_lossy())).collect();
+    all.extend(inside(e.file().parent().unwrap_or(Path::new(""))).into_iter().filter(|p| is_patch(&p.to_string_lossy()) && stem(p).strip_prefix(e.name.as_str()).is_some_and(|r| r.is_empty() || r.starts_with(" - "))));
+    let mut list: Vec<_> = all.into_iter().map(|p| kept(p.clone(), stem(&p), Pick::Play(p))).collect();
+    list.push(line("CHERCHER SUR GAMEBANANA", "Les mods de ce jeu, avec leur image et leur description.\n\nRien n'est telecharge avant d'avoir choisi un fichier, et le jeu d'origine n'est jamais modifie.", Pick::Ask(Ask::Mods)));
+    list.push(line("ESPACE DISQUE", "Ce que prennent les mods de tous les jeux et les images gardees, et de quoi faire de la place.", Pick::Ask(Ask::Disk)));
+    Page { title: "JOUER AVEC UN MOD".into(), list, ..Page::default() }
+}
+/// The mods of all the games, the heaviest first, then the pictures. `dir`: folder of the mods, beside the others.
+fn disk(dir: &Path) -> Page {
+    let mut all: Vec<_> = inside(dir).iter().flat_map(|g| inside(g)).filter(|p| wanted(&p.to_string_lossy())).map(|p| {
+        let i = kept(p.clone(), stem(&p), Pick::Delete(p.clone()));
+        let of = p.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().trim_end_matches(".sms").to_string();
+        (weight(&p), Item { about: format!("{of}\n{}", i.about), ..i })
+    }).collect();
+    all.sort_by_key(|i| std::cmp::Reverse(i.0));
+    let mut list: Vec<_> = all.into_iter().map(|i| i.1).collect();
+    let (images, games) = (dir.with_file_name("images"), dir.with_file_name("sauvegardes"));
+    list.push(Item { note: size(weight(&images)), ..line("VIDER LES IMAGES GARDEES", "Jaquettes des jeux et badges des succes. Elles reviennent d'Internet quand elles sont affichees.", Pick::Delete(images.clone())) });
+    let title = format!("DISQUE: MODS {}  IMAGES {}  PARTIES {}  LIBRE {}", size(weight(dir)), size(weight(&images)), size(weight(&games)), size(free(dir)));
+    Page { title, list, ..Page::default() }
+}
+/// Only a mod in the folder of the mods, or all the pictures.
+fn delete(dir: &Path, p: &Path) -> Result<(), String> {
+    let done = if p == dir.with_file_name("images") { if p.exists() { fs::remove_dir_all(p) } else { Ok(()) } }
+        else if p.parent().and_then(Path::parent) == Some(dir) && wanted(&p.to_string_lossy()) {
+            fs::remove_file(p).map(|_| { for f in beside(p) { let _ = fs::remove_file(f); } if let Some(d) = p.parent() { let _ = fs::remove_dir(d); } })
+        } else { return Err("CE FICHIER N'EST PAS DANS LE DOSSIER DES MODS".into()) };
+    done.map_err(|e| format!("SUPPRESSION IMPOSSIBLE: {e}"))
+}
+
+// ---- GameBanana ----
+/// "Sonic The Hedgehog 2 (World)" and "Sonic the Hedgehog 2 (Master System)" are the same game.
+fn words(title: &str) -> Vec<String> {
+    let end = title.find(" (").or(title.find(" [")).unwrap_or(title.len());
+    title[..end].to_lowercase().replace('é', "e").replace('\'', "").split(|c: char| !c.is_alphanumeric()).filter(|w| !matches!(*w, "" | "the" | "and")).map(String::from).collect()
+}
+/// The pages of the site about a game: those of this console, or else those that name none.
+fn about(pages: &[Record], game: &[String]) -> Vec<u32> {
+    let of = |ours: bool| pages.iter().filter(|p| words(&p.0) == game && if ours { p.0.contains("(Master System)") } else { !p.0.contains('(') }).map(|p| p.1).take(3).collect::<Vec<_>>();
+    let l = of(true);
+    if l.is_empty() { of(false) } else { l }
+}
+/// Name, number, picture.
+type Record = (String, u32, String);
+/// Names from the site become names of files: nothing that leads elsewhere.
+fn safe(name: &str) -> String { let t: String = name.chars().filter(|c| c.is_alphanumeric() || " -_()".contains(*c)).take(40).collect(); t.trim().into() }
+/// The words of a page of the site, without what lays them out.
+fn plain(html: &str) -> String {
+    let mut out = String::new();
+    let mut rest = html;
+    while let Some(c) = rest.chars().next() {
+        if c == '<' {
+            let end = rest.find('>').map_or(rest.len(), |k| k + 1);
+            let tag = rest[1..end].trim_start_matches('/').to_ascii_lowercase();
+            if ["br", "p", "li", "h1", "h2", "h3", "h4", "div", "tr"].iter().any(|t| tag.strip_prefix(t).is_some_and(|r| r.starts_with(['>', ' ', '/']))) { out.push('\n'); }
+            rest = &rest[end..];
+        } else {
+            let (mut c, mut n) = (c, c.len_utf8());
+            if let Some((name, _)) = rest.strip_prefix('&').and_then(|r| r.split_once(';')).filter(|e| e.0.len() < 9) {
+                let known = match name { "amp" => Some('&'), "lt" => Some('<'), "gt" => Some('>'), "quot" => Some('"'), "apos" | "rsquo" => Some('\''), "nbsp" => Some(' '), _ => name.strip_prefix('#').and_then(|v| match v.strip_prefix('x') { Some(h) => u32::from_str_radix(h, 16).ok(), None => v.parse().ok() }).and_then(char::from_u32) };
+                if let Some(k) = known { (c, n) = (k, name.len() + 2); }
+            }
+            // The letters of the menus know no other alphabet, nor small pictures.
+            if (c as u32) < 0x250 || "’–…".contains(c) { out.push(if c.is_whitespace() { ' ' } else { c }); }
+            rest = &rest[n..];
+        }
+    }
+    let lines: Vec<String> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
+    lines.join("\n").chars().take(4000).collect()
+}
+/// What an archive holds. Zips are read here; the program `tar` of Windows reads the 7z and rar, one file at a time, into memory.
+fn unpacked(data: Vec<u8>, dir: &Path) -> Vec<(String, Vec<u8>)> {
+    if data.starts_with(b"PK") { return zip::files(data, wanted).unwrap_or_default(); }
+    use std::{io::Read, os::windows::process::CommandExt, process::{Command, Stdio}};
+    let file = dir.join(format!("{}.tmp", std::process::id()));
+    if write_whole(&file, &data).is_err() { return vec![]; }
+    let tar = |args: &[&str]| -> Option<Vec<u8>> {
+        // Its full path: no other program of that name. No console window.
+        let exe = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("tar.exe");
+        let mut run = Command::new(exe).arg(args[0]).arg(&file).args(&args[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().ok()?;
+        let mut d = vec![];
+        let read = run.stdout.take()?.take(MOST).read_to_end(&mut d);
+        let _ = run.kill();
+        let _ = run.wait();
+        read.ok().map(|_| d)
+    };
+    let names = tar(&["-tf"]).unwrap_or_default();
+    // Names are patterns there: what could mean something else stands for any letter.
+    let list = String::from_utf8_lossy(&names).lines().filter(|n| wanted(n)).take(40).filter_map(|n| { let p: String = n.chars().map(|c| if c.is_ascii_alphanumeric() || " /._-()".contains(c) { c } else { '?' }).collect(); Some((n.to_string(), tar(&["-xOf", "--", &p])?)) }).collect();
+    let _ = fs::remove_file(&file);
+    list
+}
+
+/// Runs away from the window: every step may take a while. `get`: a page of GameBanana, or a picture.
+pub fn answer(e: &Entry, dir: &Path, ask: Ask, get: &dyn Fn(&str) -> Option<Vec<u8>>) -> Result<Page, String> {
+    let api = |path: &str| get(&format!("/apiv11/{path}")).and_then(|d| Json::read(&String::from_utf8_lossy(&d))).ok_or("GAMEBANANA NE REPOND PAS".to_string());
+    let picture = |r: &Json, large: bool| r.at("_aPreviewMedia").at("_aImages").list().first().and_then(|i| {
+        let file = [if large { "_sFile530" } else { "_sFile220" }, "_sFile"].map(|k| i.at(k).text()).into_iter().find(|f| !f.is_empty())?;
+        Some(format!("{}/{file}", i.at("_sBaseUrl").text().strip_prefix("https://images.gamebanana.com")?))
+    }).unwrap_or_default();
+    let records = |j: &Json| -> Vec<Record> { j.at("_aRecords").list().iter().map(|r| (r.at("_sName").text().to_string(), r.at("_idRow").num(), picture(r, false))).filter(|r| r.1 != 0).collect() };
+    match ask {
+        Ask::Mods => {
+            let name = words(&e.name);
+            let games = api(&format!("Util/Search/Results?_sModelName=Game&_sOrder=best_match&_sSearchString={}&_nPage=1&_nPerpage=50", code(&name.join(" "))))?;
+            let mut list = vec![];
+            for id in about(&records(&games), &name) {
+                // shortcut: the 200 latest mods of a game, ask for more pages if one ever has more.
+                for page in 1..=4 {
+                    let l = records(&api(&format!("Mod/Index?_nPerpage=50&_nPage={page}&_aFilters%5BGeneric_Game%5D={id}"))?);
+                    let last = l.len() < 50;
+                    list.extend(l);
+                    if last { break; }
+                }
+            }
+            if list.is_empty() { return Err("AUCUN MOD DE CE JEU SUR GAMEBANANA".into()); }
+            Ok(Page { title: "MODS DE GAMEBANANA".into(), list: list.into_iter().map(|(n, id, picture)| Item { picture, ..line(&n, "", Pick::Ask(Ask::Files(id, n.clone()))) }).collect(), gallery: true, ..Page::default() })
+        }
+        Ask::Files(id, title) => {
+            let page = api(&format!("Mod/{id}/ProfilePage"))?;
+            let picture = picture(&page, true);
+            let mut text = format!("PAR {} - {} TELECHARGEMENTS - {} J'AIME\n{}\n{}", plain(page.at("_aSubmitter").at("_sName").text()), page.at("_nDownloadCount").num(), page.at("_nLikeCount").num(), plain(page.at("_sDescription").text()), plain(page.at("_sText").text()));
+            if inside(&dir.join(e.id())).iter().any(|p| wanted(&p.to_string_lossy()) && stem(p).strip_prefix(&safe(&title)).is_some_and(|r| r.is_empty() || r.starts_with(" - "))) { text = format!("DEJA INSTALLE\n{text}"); }
+            // Only what the antivirus of the site found clean and that holds a patch or a game: the contents are known before any download.
+            let mut list: Vec<_> = page.at("_aFiles").list().iter().filter(|f| f.at("_sAvResult").text() == "clean").filter_map(|f| {
+                let (name, id) = (f.at("_sFile").text(), f.at("_idRow").num());
+                let packed = [".zip", ".7z", ".rar"].iter().any(|k| name.to_ascii_lowercase().ends_with(k));
+                let useful = wanted(name) || packed && get(&format!("/apiv11/File/{id}/RawFileList")).is_some_and(|l| String::from_utf8_lossy(&l).lines().any(wanted));
+                useful.then(|| Item { note: size(f.at("_nFilesize").num() as u64), ..line(&format!("INSTALLER {name}"), "", Pick::Ask(Ask::Install { id, file: name.into(), title: title.clone(), picture: picture.clone(), about: text.clone() })) })
+            }).collect();
+            if list.is_empty() { list.push(line("NI PATCH NI JEU MASTER SYSTEM ICI: RETOUR", "", Pick::Ask(Ask::Mods))); }
+            Ok(Page { title, list, picture, about: text, gallery: false })
+        }
+        Ask::Install { id, file, title, picture, about } => {
+            let data = get(&format!("/dl/{id}")).ok_or("GAMEBANANA NE REPOND PAS")?;
+            // A mod and its picture, unpacked, and some air.
+            if free(dir) < 32 * data.len() as u64 + (16 << 20) { return Err("DISQUE PLEIN: RIEN N'EST INSTALLE".into()); }
+            let files = if wanted(&file) { vec![(file, data)] } else { unpacked(data, dir) };
+            let files: Vec<_> = files.into_iter().filter(|(_, d)| patch(d) || game(d)).collect();
+            // Otherwise a page of the site, for instance.
+            if files.is_empty() { return Err("PAS DE MOD MASTER SYSTEM DANS CE TELECHARGEMENT".into()); }
+            let shot = if picture.is_empty() { None } else { get(&picture) };
+            for (name, d) in files {
+                let name = name.trim_end().rsplit(['/', '\\']).next().unwrap_or("");
+                let Some((stem, kind)) = name.rsplit_once('.') else { continue };
+                let (title, stem) = (safe(&title), safe(stem));
+                let name = if title == stem { title } else { format!("{title} - {stem}") };
+                let path = dir.join(e.id()).join(format!("{name}.{}", kind.to_ascii_lowercase()));
+                write_whole(&path, &d).map_err(|e| format!("ECRITURE IMPOSSIBLE: {e}"))?;
+                let [words, picture] = beside(&path);
+                // Only for the eye: the mod is there without them.
+                let _ = write_whole(&words, about.trim_start_matches("DEJA INSTALLE\n").as_bytes());
+                if let Some(d) = &shot { let _ = write_whole(&picture, d); }
+            }
+            Ok(local(e, dir))
+        }
+        Ask::Disk => Ok(disk(dir)),
+        Ask::Delete(path, all) => { delete(dir, &path)?; Ok(if all { disk(dir) } else { local(e, dir) }) }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::zip::Place;
+    fn sealed(mut p: Vec<u8>, rom: &[u8], out: &[u8]) -> Vec<u8> { p.extend(crc(rom).to_le_bytes()); p.extend(crc(out).to_le_bytes()); p.extend(crc(&p).to_le_bytes()); p }
+
+    #[test]
+    fn patches() {
+        assert_eq!(crc(b"123456789"), 0xCBF4_3926);
+        // Two bytes, a repetition past the end, then a cut.
+        let p = b"PATCH\0\0\x01\0\x02XY\0\0\x05\0\0\0\x04ZEOF";
+        assert_eq!(apply(b"abcdef", p).as_deref(), Ok(&b"aXYdeZZZZ"[..]));
+        assert_eq!(apply(b"abcdef", &[&p[..], b"\0\0\x03"].concat()).as_deref(), Ok(&b"aXY"[..]));
+        assert!(apply(b"abcdef", &p[..p.len() - 1]).is_err() && apply(b"abcdef", b"<html>").is_err() && apply(b"", b"BPS1").is_err());
+        // From the game "ab", new "X", from the game at 4 "ef", then "ef" again and again.
+        let out = b"abXefefef";
+        let p = sealed([b"BPS1", &[0x86, 0x89, 0x80, 0x84, 0x81, b'X', 0x86, 0x88, 0x8F, 0x86][..]].concat(), b"abcdef", out);
+        assert_eq!(apply(b"abcdef", &p).as_deref(), Ok(&out[..]));
+        assert_eq!(apply(b"abcdeg", &p), Err("CE PATCH EST POUR UNE AUTRE VERSION DU JEU".into()));
+        for k in 0..p.len() { let mut bad = p.clone(); bad[k] ^= 1; assert!(apply(b"abcdef", &bad).is_err()); assert!(apply(b"abcdef", &p[..k]).is_err()); }
+        // Odd contents under a right sum: refused, without a crash.
+        for a in 0..=255 { for b in 0..=255 { let _ = apply(b"abcdef", &sealed(vec![b'B', b'P', b'S', b'1', 0x86, 0x89, 0x80, a, b, 0xFF], b"abcdef", out)); let _ = apply(b"abcdef", &sealed(vec![b'U', b'P', b'S', b'1', 0x86, 0x88, a, b, 0], b"abcdef", out)); } }
+        let p = sealed([b"UPS1", &[0x86, 0x88, 0x81, b'b' ^ b'B', 0, 0x83, b'!', 0][..]].concat(), b"abcdef", b"aBcdef!\0");
+        assert_eq!(apply(b"abcdef", &p).as_deref(), Ok(&b"aBcdef!\0"[..]));
+        assert_eq!(number(&mut &[0x00, 0x80][..]), Some(128));
+    }
+
+    #[test]
+    fn a_whole_game_or_a_patch() {
+        let (rom, new) = (vec![0; 0x8000], vec![1u8, 0].repeat(0x4000));
+        assert_eq!(play(&rom, new.clone()), Ok(new));
+        assert_eq!(play(&rom, b"PATCH\0\0\x01\0\x01XEOF".to_vec()).unwrap()[..3], [0, b'X', 0]);
+        assert!(play(&rom, b"<html>".repeat(0x2000)).is_err() && !game(&[0; 163]));
+        assert!(wanted("a/Jeu.SMS") && wanted("b.ips") && !wanted("__MACOSX/._Jeu.sms") && !wanted("lis.txt"));
+    }
+
+    #[test]
+    fn answers_of_the_site() {
+        let root = std::env::temp_dir().join(format!("segamark3native-mods-{}", std::process::id()));
+        let dir = root.join("mods");
+        let e = Entry { name: "Sonic The Hedgehog 2 (Europe)".into(), kind: 0, place: Place::File(root.join("x.sms")), patch: None };
+        let get = |p: &str| Some(match p {
+            p if p.contains("Search") => { assert!(p.contains("=sonic%20hedgehog%202&")); r#"{"_aRecords":[{"_idRow":1,"_sName":"Sonic the Hedgehog 2"},{"_idRow":2,"_sName":"Sonic the Hedgehog 2 (Master System)"}]}"# }
+            p if p.contains("Mod/Index") => { assert!(p.contains("_nPage=1&") && p.ends_with("=2")); r#"{"_aRecords":[{"_idRow":7,"_sName":"Mon mod","_aPreviewMedia":{"_aImages":[{"_sBaseUrl":"https://images.gamebanana.com/img/ss","_sFile":"a.jpg","_sFile220":"220_a.jpg"}]}}]}"# }
+            "/apiv11/Mod/7/ProfilePage" => r#"{"_sText":"Un <b>beau</b> mod<br>&amp; rapide","_nLikeCount":3,"_aSubmitter":{"_sName":"Moi"},"_aPreviewMedia":{"_aImages":[{"_sBaseUrl":"https://images.gamebanana.com/img/ss","_sFile":"a.jpg","_sFile530":"530_a.jpg"}]},
+                "_aFiles":[{"_idRow":8,"_sFile":"a.7z","_nFilesize":2000,"_sAvResult":"clean"},{"_idRow":9,"_sFile":"b.zip","_nFilesize":1,"_sAvResult":"clean"},{"_idRow":10,"_sFile":"c.ips","_nFilesize":1,"_sAvResult":"infected"},{"_idRow":11,"_sFile":"d.ips","_nFilesize":1,"_sAvResult":"clean"}]}"#,
+            "/apiv11/File/8/RawFileList" => "lis.txt\ndossier/a.SMS\n",
+            "/apiv11/File/9/RawFileList" => "__MACOSX/._a.sms\nmusique.wav",
+            "/dl/11" => "PATCHEOF",
+            "/img/ss/530_a.jpg" => "image",
+            _ => return None,
+        }.as_bytes().to_vec());
+        let go = |ask: Ask| answer(&e, &dir, ask, &get);
+        let p = go(Ask::Mods).unwrap();
+        assert!(p.gallery && p.list.len() == 1 && p.list[0].picture == "/img/ss/220_a.jpg" && p.list[0].pick == Pick::Ask(Ask::Files(7, "Mon mod".into())));
+        let p = go(Ask::Files(7, "Mon mod".into())).unwrap();
+        assert_eq!((p.picture.as_str(), p.about.as_str()), ("/img/ss/530_a.jpg", "PAR Moi - 0 TELECHARGEMENTS - 3 J'AIME\n\nUn beau mod\n& rapide"));
+        assert_eq!(p.list.iter().map(|i| (i.name.as_str(), i.note.as_str())).collect::<Vec<_>>(), [("INSTALLER a.7z", "2 KO"), ("INSTALLER d.ips", "1 KO")]);
+        // Installed with its words and its picture, then seen on the disk, then gone with them.
+        let Pick::Ask(install) = p.list[1].pick.clone() else { panic!() };
+        let l = go(install).unwrap();
+        let path = dir.join(e.id()).join("Mon mod - d.ips");
+        assert!(l.list[0].pick == Pick::Play(path.clone()) && l.list[0].about.ends_with("rapide") && l.list[0].picture.ends_with("Mon mod - d.jpg"));
+        assert!(go(Ask::Files(7, "Mon mod".into())).unwrap().about.starts_with("DEJA INSTALLE"));
+        let d = go(Ask::Disk).unwrap();
+        assert!(d.list[0].pick == Pick::Delete(path.clone()) && d.list.len() == 2 && d.title.contains("MODS 1 KO") && !d.title.contains("LIBRE 0 KO"));
+        for bad in [root.clone(), dir.clone(), root.join("x.sms"), dir.join("a/b/c.ips")] { assert!(go(Ask::Delete(bad, true)).is_err()); }
+        assert_eq!(go(Ask::Delete(path.clone(), true)).unwrap().list.len(), 1);
+        assert!(!path.exists() && inside(&dir).is_empty());
+        assert!(answer(&e, &dir, Ask::Install { id: 8, file: "a.ips".into(), title: "m".into(), picture: String::new(), about: String::new() }, &|_| Some(b"<html>".to_vec())).is_err());
+        let _ = fs::remove_dir_all(&root);
+        // Without a page of this console, one that names none; never one of another.
+        let page = |n: &str| (n.to_string(), n.len() as u32, String::new());
+        assert_eq!(about(&[page("Alex Kidd"), page("Alex Kidd 2")], &words("Alex Kidd (USA)")), [9]);
+        assert!(about(&[page("Sonic (Game Gear)")], &words("Sonic (USA)")).is_empty());
+        assert_eq!(safe("../..\\C:\\Windows?*"), "CWindows");
+        assert_eq!([500, 3 << 20, 5 << 30].map(size), ["1 KO", "3,0 MO", "5,0 GO"]);
+        assert_eq!(plain("<p>A&nbsp;&#233;</p><script>x</p>😀 & <"), "A é\nx\n&");
+    }
+
+    /// Reads the real site: `cargo test --release -- --ignored`.
+    #[test]
+    #[ignore]
+    fn the_real_site() {
+        let dir = std::env::temp_dir().join(format!("segamark3native-site-{}", std::process::id())).join("mods");
+        let e = Entry { name: "Sonic The Hedgehog (USA, Europe) (En)".into(), kind: 0, place: Place::File("x.sms".into()), patch: None };
+        let mut kinds = vec![];
+        for m in answer(&e, &dir, Ask::Mods, &crate::net::mods).unwrap().list {
+            let Pick::Ask(files) = m.pick else { panic!() };
+            let p = answer(&e, &dir, files, &crate::net::mods).unwrap();
+            println!("{} | {} | {}", p.title, p.list[0].name, p.about.replace('\n', " / ").chars().take(90).collect::<String>());
+            let kind = p.list[0].name.rsplit('.').next().unwrap_or("").to_string();
+            // One of each kind is enough to know that it opens.
+            if kinds.contains(&kind) || !p.list[0].name.starts_with("INSTALLER") { continue; }
+            let Pick::Ask(install) = p.list[0].pick.clone() else { panic!() };
+            println!("  -> {:?}", answer(&e, &dir, install, &crate::net::mods).map(|l| l.list.iter().map(|i| format!("{} {}", i.name, i.note)).collect::<Vec<_>>()));
+            kinds.push(kind);
+        }
+        let _ = fs::remove_dir_all(dir.parent().unwrap());
+    }
+}

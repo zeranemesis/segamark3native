@@ -1,0 +1,7 @@
+target/
+*.sms
+*.zip
+*.sav
+*.ips
+*.bps
+dist/
