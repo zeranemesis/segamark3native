@@ -1,0 +1,104 @@
+# segamark3native
+
+[Français](README.md) · **English**
+
+Your Master System and Mark III games recompiled to native x86-64 code for Windows PCs, in a single launcher. Written in Rust, with no dependency.
+
+**No game is included**, nor any code by Sega: you need your own copies.
+
+## Getting started
+
+Download `segamark3native-0.3.1-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
+64-bit Windows is required. The program is not signed: Windows or an antivirus may ask for confirmation, or block it.
+
+- Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.
+- Or drop a game, a zip or a folder on the program.
+- Player 1: arrows, W and X, Enter for PAUSE. Player 2: I J K L, G and H. Everything can be changed in SETTINGS, KEYS.
+- Light gun, paddle and trackball: the mouse, in the games that use them.
+- Esc in a game: menu, settings and BACK TO THE LAUNCHER. Esc in the launcher: quit. F5 / F7: save / load a state (6 slots with their picture, chosen in the menu).
+  Tab: fast forward. Backspace: rewind.
+- Everything opens in full screen. F11, Alt+Enter or the FULL SCREEN setting switch to a window; a game always starts in full screen.
+- Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
+- A `.sav` or `.srm` save next to the game is picked up the first time; it is never modified.
+
+## Mods
+
+In the launcher, choose a game, then MODS. A mod can come:
+
+- from GameBanana: the launcher looks for the game and shows its mods as pictures. Enter opens the page of the mod: picture, author, description,
+  and the size of each file before installing it. Only files that the site's antivirus reported clean are offered;
+- from elsewhere: put `Game.ips` or `Game - Name.bps` next to the game, or any name in `%APPDATA%\segamark3native\mods\Game.sms`.
+
+IPS, BPS and UPS patches, or a whole `.sms` game, alone or in a zip, 7z or rar archive. Everything is applied in memory:
+the original game is never modified, and each mod has its own saves and states.
+A BPS or a UPS refuses a different version of the game; an IPS cannot tell. Not supported: xdelta.
+
+### Disk space
+
+MODS then DISK SPACE: the room taken by mods, pictures and saved games, and the free space of the disk.
+The mods of all games are listed there from largest to smallest, with their picture and description.
+
+- Enter, or Del in the list of a game: delete a mod, after a question. This is permanent.
+- CLEAR STORED PICTURES: covers and badges come back from the internet when they are shown.
+- A mod placed next to the game is never deleted by the program.
+
+Only folder written to: `%APPDATA%\segamark3native` (settings, saves, states, cheat codes, mods, pictures).
+
+## Cheat codes
+
+In a game: Esc, then CHEAT CODES. Enter turns a code on or off, Del deletes it, ADD A CODE asks for a new one and its name.
+
+- Game Genie: `123-456` or `123-456-789`. It changes the program of the game, without touching the file.
+- Action Replay: `00C0-A103`. It holds a value in memory, written again on every frame.
+- Address and value: `C0A1:03`, or `4123?3E:00` to change only the value `3E`.
+- Several codes for one cheat: `00C-5DE-5D4+03C-59E-91A`.
+
+No code is included. Those of each game, and of each mod, are in `%APPDATA%\segamark3native\triches\Game.sms.txt`, one per line with its name; `- ` before a code turns it off.
+Some codes only act at the start of a game: RESTART takes them into account. A bad code can freeze the game: turn it off and restart.
+A code found for the Game Gear, or for another version of the game, usually does nothing.
+
+## Settings
+
+In French or English: the language of Windows decides on the first run, then the LANGUE / LANGUAGE line.
+By default, no more flickering sprites, and the FM sound of the Japanese consoles in the games that have one.
+Optional: filters (xBR, TV, LCD screen), hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
+frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
+FM sound, frame rate and console change the next time the game starts.
+
+## Covers
+
+Those of the libretro project, on GitHub: for each game shown, the launcher asks for the picture with its name, then keeps a small copy
+(about 100 KB). Without a picture, it draws the cartridge. The COVERS (INTERNET) setting stops these requests.
+
+## RetroAchievements
+
+Settings, RETROACHIEVEMENTS: name and password of the account. The password is sent once to the site, never written;
+the token received is kept as plain text in the settings, and LOG OUT erases it. Without an account, nothing is sent to RetroAchievements.
+"Softcore" mode only. An achievement earned offline is kept and sent later.
+The site does not know this program: it may refuse achievements until it has accepted it.
+
+## Status
+
+Young version: every game has been started, none has been played to the end.
+
+- A few test programs and demos stay frozen or empty; the v1.0 prototype of Gekioko PunPun Maru stays black.
+- Some games made no sound when starting, and we have not checked one by one whether that is normal.
+- Gamepads, aiming with the mouse and signing in to RetroAchievements have been tried little so far.
+
+Not supported: Game Gear and SG-1000 games, Graphic Board, online play, RetroAchievements leaderboards and "hardcore" mode.
+
+## Building and checking
+
+    cargo build --release
+    cargo test --release
+    target\release\segamark3native.exe --bench game.sms 600 picture.bmp
+    python tests/collection.py "../Master System" output
+
+The last command plays every game of a folder and writes `output/report.txt`. No instruction of a game is interpreted: its blocks are looked for and translated when it loads,
+and those that could not be found are translated the first time they run. The role of each source file is listed in the [French README](README.md#comment).
+
+## Licences
+
+The FM sound follows emu2413 and the achievement rules follow rcheevos: their licences are in [LICENCES.txt](LICENCES.txt).
+
+Sega, Master System and Mark III are trademarks of Sega. segamark3native is neither affiliated with nor endorsed by Sega.

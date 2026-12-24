@@ -26,6 +26,8 @@ extern "system" {
     fn DispatchMessageW(m: *const Msg) -> isize;
     fn TranslateMessage(m: *const Msg) -> i32;
     fn DestroyWindow(h: Ptr) -> i32;
+    fn ShowWindow(h: Ptr, how: i32) -> i32;
+    fn GetWindowLongW(h: Ptr, what: i32) -> i32;
     fn SetWindowLongW(h: Ptr, i: i32, v: i32) -> i32;
     fn SetWindowPos(h: Ptr, after: Ptr, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32;
     fn GetWindowRect(h: Ptr, r: *mut [i32; 4]) -> i32;
@@ -281,17 +283,32 @@ struct Window { hwnd: Ptr, dib: Dib, filter: Filter, kind: u8, sound: Sound, mix
     /// Part of a dot the mouse has moved.
     hand: [f32; 2] }
 
+/// Covers the screen; gives where the window was.
+unsafe fn fill(hwnd: Ptr) -> [i32; 4] {
+    let mut place = [0; 4];
+    GetWindowRect(hwnd, &mut place);
+    let mut m = Monitor { size: size_of::<Monitor>() as u32, full: [0; 4], work: [0; 4], flags: 0 };
+    GetMonitorInfoW(MonitorFromWindow(hwnd, 2), &mut m);
+    // No border; shown or not, as it was.
+    SetWindowLongW(hwnd, -16, 0x8000_0000u32 as i32 | GetWindowLongW(hwnd, -16) & 0x1000_0000);
+    SetWindowPos(hwnd, null(), m.full[0], m.full[1], m.full[2] - m.full[0], m.full[3] - m.full[1], 0x20);
+    place
+}
+
 impl Window {
-    unsafe fn open(title: &str) -> Window {
+    unsafe fn open(title: &str, full: bool) -> Window {
         let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
         let (class, name) = (wide("segamark3native"), wide(title));
         let dib = Dib { size: 40, w: 0, h: 0, planes: 1, bits: 32, comp: 0, image: 0, xp: 0, yp: 0, used: 0, important: 0 };
         SetProcessDPIAware();
         timeBeginPeriod(1);
         RegisterClassW(&WndClass { style: 3, proc, cls: 0, wnd: 0, inst: null(), icon: null(), cursor: LoadCursorW(null(), 32512 as Ptr), brush: GetStockObject(4), menu: null(), name: class.as_ptr() });
-        let hwnd = CreateWindowExW(0, class.as_ptr(), name.as_ptr(), 0x10CF_0000, 100, 100, 1296, 759, null(), null(), null(), null());
+        let hwnd = CreateWindowExW(0, class.as_ptr(), name.as_ptr(), 0x00CF_0000, 100, 100, 1296, 759, null(), null(), null(), null());
         assert!(!hwnd.is_null(), "fenetre refusee par Windows");
-        Window { hwnd, dib, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full: false, place: [0; 4], input: Input::default(), held: 0, repeat: 0, keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2] }
+        // At its size before the sound and the pads, which can take two seconds.
+        let place = if full { fill(hwnd) } else { [0; 4] };
+        ShowWindow(hwnd, 5);
+        Window { hwnd, dib, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, input: Input::default(), held: 0, repeat: 0, keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2] }
     }
 
     /// Reads messages into `input`; false once the window is closed.
@@ -392,13 +409,7 @@ impl Window {
 
     unsafe fn set_full(&mut self, on: bool) {
         self.full = on;
-        if on {
-            GetWindowRect(self.hwnd, &mut self.place);
-            let mut m = Monitor { size: size_of::<Monitor>() as u32, full: [0; 4], work: [0; 4], flags: 0 };
-            GetMonitorInfoW(MonitorFromWindow(self.hwnd, 2), &mut m);
-            SetWindowLongW(self.hwnd, -16, 0x9000_0000u32 as i32);
-            SetWindowPos(self.hwnd, null(), m.full[0], m.full[1], m.full[2] - m.full[0], m.full[3] - m.full[1], 0x20);
-        } else {
+        if on { self.place = fill(self.hwnd); } else {
             let p = self.place;
             SetWindowLongW(self.hwnd, -16, 0x10CF_0000);
             SetWindowPos(self.hwnd, null(), p[0], p[1], p[2] - p[0], p[3] - p[1], 0x20);
@@ -644,7 +655,8 @@ fn start(path: &Path) -> Result<(), String> {
     };
     let mut c = e.open()?;
     unsafe {
-        let mut w = Window::open(&e.name);
+        let mut w = Window::open(&e.name, true);
+        cfg.full = true;
         play(&mut w, &mut cfg, &mut c, &e, false, false);
         DestroyWindow(w.hwnd);
     }
@@ -662,7 +674,7 @@ pub fn launcher(dir: Option<&Path>) {
     // Where the last question to GameBanana is answered: older ones no longer matter.
     let mut web: Option<Receiver<Result<mods::Page, String>>> = None;
     unsafe {
-        let mut w = Window::open("SEGAMARK3NATIVE");
+        let mut w = Window::open("SEGAMARK3NATIVE", l.cfg.full);
         let mut screen: Box<Screen> = vec![0; ui::PW * ui::PH].into_boxed_slice().try_into().unwrap();
         let mut preview: Option<(Entry, Result<Console, String>)> = None;
         let mut resumed = false;
@@ -683,7 +695,7 @@ pub fn launcher(dir: Option<&Path>) {
                     preview = None;
                     write_config(&l.cfg);
                     match e.open() {
-                        Ok(mut c) => { l.status.clear(); if !play(&mut w, &mut l.cfg, &mut c, &e, true, resume) { break; } }
+                        Ok(mut c) => { l.status.clear(); l.cfg.full = true; if !play(&mut w, &mut l.cfg, &mut c, &e, true, resume) { break; } }
                         Err(why) => l.status = why.replace('\n', " "),
                     }
                     w.due = Instant::now();

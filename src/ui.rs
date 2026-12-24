@@ -586,7 +586,7 @@ impl Codes {
             if i.back { *self = Codes { at: l.len(), new: None, wrong: false }; return false; }
             if let Some(f) = new.get_mut(self.at) {
                 if i.erase { f.pop(); }
-                let most = [14, 40][self.at];
+                let most = [400, 40][self.at];
                 f.extend(i.text.chars().filter(|c| self.at == 1 || !c.is_whitespace()).take(most - f.chars().count().min(most)));
             }
             if !i.ok { self.at = step(self.at, 3, i); }
@@ -610,7 +610,7 @@ impl Codes {
             let field = |k: usize| { let t = format!("{}{}", new[k], if self.at == k && tick / 20 % 2 == 0 { "_" } else { "" }); let n = t.chars().count(); t.chars().skip(n.saturating_sub(26)).collect::<String>() };
             menu(s, tr("NOUVEAU CODE", "NEW CODE"), &[("CODE".into(), field(0)), (tr("NOM", "NAME").into(), field(1)), (tr("AJOUTER", "ADD").into(), String::new())], self.at, tick);
             if self.wrong { middle(s, 320, 120, tr("CE CODE N'EST PAS VALABLE", "THIS CODE IS NOT VALID"), GOLD); }
-            for (k, t) in ["GAME GENIE: 123-456  123-456-789", "ACTION REPLAY: 00C0-A103", tr("ADRESSE ET VALEUR: C0A1:03", "ADDRESS AND VALUE: C0A1:03")].into_iter().enumerate() { middle(s, 320, 236 + k as i32 * 14, t, PALE); }
+            for (k, t) in ["GAME GENIE: 123-456  123-456-789", "ACTION REPLAY: 00C0-A103", tr("ADRESSE ET VALEUR: C0A1:03", "ADDRESS AND VALUE: C0A1:03"), tr("PLUSIEURS CODES ENSEMBLE: 123-456+789-ABC", "SEVERAL CODES TOGETHER: 123-456+789-ABC")].into_iter().enumerate() { middle(s, 320, 236 + k as i32 * 14, t, PALE); }
             return;
         }
         let mut lines: Vec<_> = l.iter().enumerate().map(|(k, c)| {

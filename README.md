@@ -1,12 +1,14 @@
 # segamark3native
 
+**Français** · [English](README.en.md)
+
 Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Windows, dans un seul lanceur. Écrit en Rust, sans dépendance.
 
 **Aucun jeu n'est inclus**, ni aucun code de Sega : il te faut tes propres copies.
 
 ## Démarrer
 
-Télécharger `segamark3native-0.3.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.3.1-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -15,7 +17,7 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
 - Pistolet, molette et boule : la souris, dans les jeux qui s'en servent.
 - Échap en jeu : menu, réglages et RETOUR AU LANCEUR. Échap dans le lanceur : quitter. F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
   Tab : accéléré. Retour arrière : remonter le temps.
-- Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre, et ce choix est gardé.
+- Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
 
@@ -49,9 +51,11 @@ En jeu : Échap, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr 
 - Game Genie : `123-456` ou `123-456-789`. Il change le programme du jeu, sans toucher au fichier.
 - Action Replay : `00C0-A103`. Il garde une valeur en mémoire, réécrite à chaque image.
 - Adresse et valeur : `C0A1:03`, ou `4123?3E:00` pour ne changer que la valeur `3E`.
+- Plusieurs codes pour une seule triche : `00C-5DE-5D4+03C-59E-91A`.
 
 Aucun code n'est fourni. Ceux de chaque jeu, et de chaque mod, sont dans `%APPDATA%\segamark3native\triches\Jeu.sms.txt`, un par ligne avec son nom ; `- ` devant un code l'arrête.
 Certains codes n'agissent qu'au début d'une partie : RECOMMENCER les prend en compte. Un mauvais code peut bloquer le jeu : il suffit de l'arrêter puis de recommencer.
+Un code trouvé pour la Game Gear, ou pour une autre version du jeu, ne fait en général rien.
 
 ## Réglages
 
@@ -110,7 +114,7 @@ et ceux qui n'ont pas pu être trouvés le sont à leur première exécution.
 
 La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
 
-Non géré : jeux Game Gear et SG-1000, Graphic Board, codes de triche, jeu en réseau, classements et mode « hardcore » de RetroAchievements.
+Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classements et mode « hardcore » de RetroAchievements.
 
 ## Licences
 

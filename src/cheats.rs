@@ -1,4 +1,4 @@
-//! Cheat codes: Game Genie (`001-23B-1C2`, or its first six digits), Action Replay (`00C0-A103`), or an address and a value, `C0A1:03`, with an optional comparison, `4123?3E:00`.
+//! Cheat codes: Game Genie (`001-23B-1C2`, or its first six digits), Action Replay (`00C0-A103`), or an address and a value, `C0A1:03`, with an optional comparison, `4123?3E:00`; several joined by `+` make one cheat.
 
 /// One line of the file of a game, as it was written: codes that make no sense are kept.
 #[derive(Clone, PartialEq, Debug)]
@@ -8,7 +8,8 @@ pub struct Cheat { pub code: String, pub name: String, pub on: bool }
 pub struct Poke { pub at: u16, pub was: Option<u8>, pub to: u8 }
 impl Poke { pub fn over(&self, v: u8) -> u8 { if self.was.is_none_or(|w| w == v) { self.to } else { v } } }
 
-pub fn decode(code: &str) -> Option<Poke> {
+pub fn decode(code: &str) -> Option<Vec<Poke>> { code.split(['+', ',']).map(one).collect() }
+fn one(code: &str) -> Option<Poke> {
     let digits = |t: &str| t.chars().map(|c| c.to_digit(16)).collect::<Option<Vec<_>>>();
     let all = |d: &[u32]| d.iter().fold(0, |n, d| n << 4 | d);
     if let Some((at, to)) = code.split_once(':') {
@@ -26,7 +27,7 @@ pub fn decode(code: &str) -> Option<Poke> {
     }
 }
 /// Those turned on.
-pub fn pokes(l: &[Cheat]) -> Vec<Poke> { l.iter().filter(|c| c.on).filter_map(|c| decode(&c.code)).collect() }
+pub fn pokes(l: &[Cheat]) -> Vec<Poke> { l.iter().filter(|c| c.on).filter_map(|c| decode(&c.code)).flatten().collect() }
 
 /// A code and its name on each line; `- ` before those turned off.
 pub fn read(t: &str) -> Vec<Cheat> {
@@ -43,7 +44,11 @@ fn codes_are_understood() {
     let poke = |at, was, to| Some(Poke { at, was, to });
     for (code, is) in [("00C0-A103", poke(0xC0A1, None, 3)), ("00c0a103", poke(0xC0A1, None, 3)), ("C0A1:03", poke(0xC0A1, None, 3)), ("00C0A1:03", poke(0xC0A1, None, 3)),
         ("4123?3E:00", poke(0x4123, Some(0x3E), 0)), ("001-23B", poke(0x4123, None, 0)), ("001-23B-1C2", poke(0x4123, Some(0x3E), 0)),
-        ("", None), ("BONJOUR", None), ("12C0-A103", None), ("C0A1:3", None), ("C0A1?:03", None), ("0C0A1:03", None), ("é01-23B", None)] { assert_eq!(decode(code), is, "{code}"); }
+        ("", None), ("BONJOUR", None), ("12C0-A103", None), ("C0A1:3", None), ("C0A1?:03", None), ("0C0A1:03", None), ("é01-23B", None)] { assert_eq!(decode(code), is.map(|p| vec![p]), "{code}"); }
+    // Published for Alex Kidd in Miracle World and for Sonic The Hedgehog.
+    assert_eq!(decode("998-2AF-E66"), Some(vec![Poke { at: 0x082A, was: Some(3), to: 0x99 }]));
+    assert_eq!(decode("00C-5DE-5D4+03C-59E-91A"), Some(vec![Poke { at: 0x1C5D, was: Some(0xAF), to: 0 }, Poke { at: 0x1C59, was: Some(0x1C), to: 0x03 }]));
+    for code in ["001-23B+", "+", "001-23B+BONJOUR"] { assert_eq!(decode(code), None, "{code}"); }
     let t = "C0A1:03 Vies infinies\n- 001-23B-1C2\n# une note\n";
     let l = read(&format!("\u{FEFF}{}", t.replace('\n', "\r\n\r\n")));
     assert_eq!((write(&l).as_str(), pokes(&l)), (t, vec![Poke { at: 0xC0A1, was: None, to: 3 }]));
