@@ -112,6 +112,8 @@ and those that could not be found are translated the first time they run. The ro
 
 ## Licences
 
+Free software, under the GPL-3.0 licence or later: see [LICENSE](LICENSE). You may use, change and share it, provided that you also give the source code under the same licence.
+
 The FM sound follows emu2413, the achievement rules follow rcheevos and the smooth filter follows xBR, by Hyllian: their licences are in [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System and Mark III are trademarks of Sega. segamark3native is neither affiliated with nor endorsed by Sega.

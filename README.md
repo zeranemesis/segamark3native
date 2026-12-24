@@ -133,6 +133,8 @@ Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classemen
 
 ## Licences
 
+Logiciel libre, licence GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Tu peux l'utiliser, le modifier et le redistribuer, à condition de donner aussi le code source sous la même licence.
+
 Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.
