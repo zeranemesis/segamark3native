@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 /// Distance from a byte of the memory of a console to its mark: 1 where code was translated from.
 pub const MARKS: usize = 0x10000;
-const CODE: usize = 64 << 20;
+pub const CODE: usize = 64 << 20;
 const SLOTS: usize = 1 << 17;
 const LOOK: usize = 1 << 14;
 
@@ -108,6 +108,7 @@ impl Jit {
         self.floor = self.pos;
         at
     }
+    pub fn start(&self) -> usize { self.code as usize }
     fn here(&self) -> usize { self.code as usize + self.pos }
     fn write(&mut self, b: &[u8]) -> usize {
         assert!(self.pos + b.len() <= CODE);

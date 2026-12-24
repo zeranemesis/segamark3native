@@ -29,9 +29,9 @@ Dans le lanceur, choisir un jeu puis MODS. Un mod peut venir :
   et la taille de chaque fichier avant de l'installer. Seuls les fichiers que l'antivirus du site a déclarés sains sont proposés ;
 - d'ailleurs : poser `Jeu.ips` ou `Jeu - Nom.bps` à côté du jeu, ou n'importe quel nom dans `%APPDATA%\segamark3native\mods\Jeu.sms`.
 
-Patchs IPS, BPS et UPS, ou jeu `.sms` complet, seuls ou dans une archive zip, 7z ou rar. Tout est appliqué en mémoire :
+Patchs IPS, BPS, UPS et xdelta, ou jeu `.sms` complet, seuls ou dans une archive zip, 7z ou rar. Tout est appliqué en mémoire :
 le jeu d'origine n'est jamais modifié, et chaque mod a ses propres sauvegardes et états.
-Un BPS ou un UPS refuse un jeu d'une autre version ; un IPS ne peut pas le savoir. Non géré : xdelta.
+Un BPS, un UPS ou un xdelta refuse un jeu d'une autre version ; un IPS ne peut pas le savoir. Non gérés : les xdelta compressés en DJW ou FGK, deux options rares.
 
 ### Espace disque
 
@@ -63,6 +63,8 @@ En français ou en anglais : la langue de Windows choisit au premier lancement, 
 Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
 Au choix : filtres (xBR, télé, écran LCD), bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
+« Image calée sur l'écran » règle la cadence sur celle de l'écran, pour des défilements réguliers : écrans de 60, 120, 180 ou 240 Hz,
+et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme.
 Le son FM, la cadence et la console changent au prochain départ du jeu.
 
 ## Jaquettes
@@ -76,6 +78,11 @@ Réglages, RETROACHIEVEMENTS : nom et mot de passe du compte. Le mot de passe es
 le jeton reçu est gardé en clair dans les réglages, et « SE DECONNECTER » l'efface. Sans compte, rien n'est envoyé à RetroAchievements.
 Mode « softcore » seulement. Un succès gagné sans réseau est gardé et envoyé plus tard.
 Le site ne connaît pas ce programme : il peut refuser les succès tant qu'il ne l'a pas accepté.
+
+## Si le programme plante
+
+Il écrit `%APPDATA%\segamark3native\plantage.txt` : version, nom du jeu et endroit de l'erreur. Le lanceur le signale au démarrage suivant.
+Ce fichier n'est envoyé à personne ; tu peux le joindre à une [demande sur GitHub](https://github.com/zeranemesis/segamark3native/issues).
 
 ## État
 
@@ -98,7 +105,9 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
 | `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
-| `mods.rs` | patchs, GameBanana et espace disque |
+| `mods.rs`, `xdelta.rs` | patchs, GameBanana et espace disque |
+| `screen.rs` | image par Direct3D, calée sur l'écran |
+| `crash.rs` | rapport de plantage |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
 | `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |
 
@@ -110,14 +119,16 @@ et ceux qui n'ont pas pu être trouvés le sont à leur première exécution.
     cargo build --release
     cargo test --release
     target\release\segamark3native.exe --bench jeu.sms 600 image.bmp
+    target\release\segamark3native.exe --window jeu.sms 900
     python tests/collection.py "../Master System" sortie
 
-La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
+`--window` joue le jeu à l'écran et mesure la régularité des images. La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
+Sans jeu sous la main, `python tests/demo.py demo.sms` fabrique un petit programme d'essai. GitHub refait ces essais à chaque envoi.
 
 Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classements et mode « hardcore » de RetroAchievements.
 
 ## Licences
 
-Le son FM suit emu2413 et les règles des succès suivent rcheevos : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
+Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.

@@ -1,11 +1,11 @@
 //! Mods: patches laid over a game in memory, never on its file, or whole games that take its place.
 //! Beside the game, in the folder of the mods, or from GameBanana; and the room they take on the disk.
 use crate::lang::{english, tr, trf};
-use crate::{carts::crc, ra::Json, win::write_whole, zip::{self, Entry}};
+use crate::{carts::crc, ra::Json, win::write_whole, xdelta, zip::{self, Entry}};
 use std::{fs, path::{Path, PathBuf}};
 
 // ---- Patches ----
-const KINDS: [&str; 3] = ["ips", "bps", "ups"];
+const KINDS: [&str; 5] = ["ips", "bps", "ups", "xdelta", "vcdiff"];
 /// Larger than any game.
 const MOST: u64 = 64 << 20;
 fn is_patch(name: &str) -> bool { name.trim_end().rsplit_once('.').is_some_and(|e| KINDS.contains(&e.1.to_ascii_lowercase().as_str())) }
@@ -14,16 +14,17 @@ fn is_patch(name: &str) -> bool { name.trim_end().rsplit_once('.').is_some_and(|
 fn wanted(name: &str) -> bool { let n = name.trim_end().rsplit(['/', '\\']).next().unwrap_or(""); !n.starts_with("._") && (is_patch(n) || n.to_ascii_lowercase().ends_with(".sms")) }
 /// Whether it is a whole game: neither a page of text, nor data for the tools of the author.
 fn game(d: &[u8]) -> bool { d.get(0x7FF0..0x7FF8) == Some(b"TMR SEGA") || d.len() >= 0x2000 && matches!(d.len() % 0x2000, 0 | 512) && d.contains(&0) }
-fn patch(d: &[u8]) -> bool { [&b"PATCH"[..], b"BPS1", b"UPS1"].iter().any(|h| d.starts_with(h)) }
+fn patch(d: &[u8]) -> bool { [&b"PATCH"[..], b"BPS1", b"UPS1", xdelta::HEAD].iter().any(|h| d.starts_with(h)) }
 
 /// The game to play with this mod.
 pub fn play(rom: &[u8], with: Vec<u8>) -> Result<Vec<u8>, String> { if !patch(&with) && game(&with) { Ok(with) } else { apply(rom, &with) } }
 
 /// The game once changed by a patch.
 fn apply(rom: &[u8], patch: &[u8]) -> Result<Vec<u8>, String> {
-    if let Some(p) = patch.strip_prefix(b"PATCH") { return ips(rom, p).ok_or("PATCH ILLISIBLE".into()); }
+    if let Some(p) = patch.strip_prefix(b"PATCH") { return ips(rom, p).ok_or(tr("PATCH ILLISIBLE", "PATCH CANNOT BE READ").into()); }
+    if patch.starts_with(xdelta::HEAD) { return xdelta::apply(rom, patch, MOST as usize); }
     let beat = patch.starts_with(b"BPS1");
-    if !beat && !patch.starts_with(b"UPS1") || patch.len() < 16 { return Err("PATCH ILLISIBLE".into()); }
+    if !beat && !patch.starts_with(b"UPS1") || patch.len() < 16 { return Err(tr("PATCH ILLISIBLE", "PATCH CANNOT BE READ").into()); }
     // Both end with the sums of the game before, the game after, and the patch itself.
     let end = patch.len() - 12;
     let sum = |k: usize| patch[end + k * 4..].iter().take(4).rev().fold(0, |v, &b| v << 8 | b as u32);

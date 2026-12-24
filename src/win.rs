@@ -1,6 +1,6 @@
 //! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
 use crate::lang::{tr, trf};
-use crate::{art::Art, carts::Plug, cheats, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
+use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, screen, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
 const RATE: u32 = 48000;
@@ -70,7 +70,8 @@ extern "system" {
     fn GetProcAddress(m: Ptr, name: *const u8) -> Ptr;
 }
 #[repr(C)]
-struct Monitor { size: u32, full: [i32; 4], work: [i32; 4], flags: u32 }
+struct Monitor { size: u32, full: [i32; 4], work: [i32; 4], flags: u32, name: [u16; 32] }
+unsafe fn monitor(window: Ptr) -> Monitor { let mut m: Monitor = std::mem::zeroed(); m.size = size_of::<Monitor>() as u32; GetMonitorInfoW(MonitorFromWindow(window, 2), &mut m); m }
 
 #[repr(C)]
 struct WaveFormat { tag: u16, channels: u16, rate: u32, bytes: u32, align: u16, bits: u16, extra: u16 }
@@ -179,7 +180,7 @@ const _: () = {
 };
 
 /// The only folder ever written to: settings, saved games.
-fn config_path() -> PathBuf {
+pub fn config_path() -> PathBuf {
     match std::env::var_os("APPDATA") { Some(d) => Path::new(&d).join("segamark3native").join("reglages.txt"), None => "segamark3native.txt".into() }
 }
 fn read_config() -> Config { let c = Config::read(&std::fs::read_to_string(config_path()).unwrap_or_default()); crate::lang::set(c.english); c }
@@ -257,6 +258,8 @@ fn period(c: &Console) -> Duration { Duration::from_secs_f64([262.0, 313.0][c.pa
 struct Mixer { step: f32, left: f32, sum: [f32; 2], out: Vec<[i16; 2]> }
 impl Mixer {
     fn step(pal: bool) -> f32 { CLOCK[pal as usize] as f32 / 72.0 / RATE as f32 }
+    /// The same when pictures of `own` seconds last `real`: the sound fills just that, a hair more or less as `queue` asks.
+    fn paced(pal: bool, own: f64, real: f64, queue: usize) -> f32 { Self::step(pal) * (own / real) as f32 * match queue { 0..=2 => 0.998, 3..=4 => 1.0, _ => 1.002 } }
     fn new() -> Mixer { let step = Self::step(false); Mixer { step, left: step, sum: [0.0; 2], out: Vec::with_capacity(ROOM) } }
     fn run(&mut self, pcm: &[[i16; 2]]) {
         self.out.clear();
@@ -274,21 +277,27 @@ impl Mixer {
     }
 }
 
-struct Window { hwnd: Ptr, dib: Dib, filter: Filter, kind: u8, sound: Sound, mixer: Mixer, /** Small sounds of the program, over the game. */ voice: Vec<[i16; 2]>,
-    pad: Pad, due: Instant, full: bool, place: [i32; 4], input: Input, held: u16, repeat: u32, keys: ui::Keys,
+struct Window { hwnd: Ptr, dib: Dib,
+    /// Without Direct3D, none: the old way of Windows. When to try again after the graphics card went away.
+    screen: Option<screen::Screen>, again: Option<Instant>,
+    /// Time between two pictures; how many times the screen shows each, 0 when a timer decides; and until when it must.
+    period: Duration, every: u32, pace: screen::Pace, free: Option<Instant>, sync: bool,
+    filter: Filter, kind: u8, sound: Sound, mixer: Mixer, /** Small sounds of the program, over the game. */ voice: Vec<[i16; 2]>,
+    pad: Pad, due: Instant, full: bool, place: [i32; 4], /** Pictures shown, and those a second of the screen. */ beat: u32, rate: u32, input: Input, held: u16, repeat: u32, keys: ui::Keys,
     /// Message shown over the picture, and for how many more.
     note: (String, u32),
     /// A state being saved or loaded.
     effect: Option<ui::Effect>, ra: Ra, art: Art,
     /// Part of a dot the mouse has moved.
-    hand: [f32; 2] }
+    hand: [f32; 2],
+    /// To measure: pictures left, and when each one went.
+    test: Option<(u32, Vec<Instant>)> }
 
 /// Covers the screen; gives where the window was.
 unsafe fn fill(hwnd: Ptr) -> [i32; 4] {
     let mut place = [0; 4];
     GetWindowRect(hwnd, &mut place);
-    let mut m = Monitor { size: size_of::<Monitor>() as u32, full: [0; 4], work: [0; 4], flags: 0 };
-    GetMonitorInfoW(MonitorFromWindow(hwnd, 2), &mut m);
+    let m = monitor(hwnd);
     // No border; shown or not, as it was.
     SetWindowLongW(hwnd, -16, 0x8000_0000u32 as i32 | GetWindowLongW(hwnd, -16) & 0x1000_0000);
     SetWindowPos(hwnd, null(), m.full[0], m.full[1], m.full[2] - m.full[0], m.full[3] - m.full[1], 0x20);
@@ -308,11 +317,13 @@ impl Window {
         // At its size before the sound and the pads, which can take two seconds.
         let place = if full { fill(hwnd) } else { [0; 4] };
         ShowWindow(hwnd, 5);
-        Window { hwnd, dib, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, input: Input::default(), held: 0, repeat: 0, keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2] }
+        let (screen, pace) = (screen::Screen::open(hwnd), screen::Pace::new(TICK.as_secs_f64()));
+        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, repeat: 0, keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None }
     }
 
     /// Reads messages into `input`; false once the window is closed.
     unsafe fn poll(&mut self, cfg: &mut Config) -> bool {
+        if let Some((left, all)) = &mut self.test { all.push(Instant::now()); if *left == 0 { return false; } *left -= 1; }
         self.input = Input::default();
         let mut m: Msg = std::mem::zeroed();
         while PeekMessageW(&mut m, null(), 0, 0, 1) != 0 {
@@ -342,7 +353,7 @@ impl Window {
         // Keys left as they were follow their place on this keyboard.
         for (k, o) in self.keys.iter_mut().enumerate() { *o = if cfg.keys[k] != 0 { cfg.keys[k] } else { usual(ui::PLACES[k]) }; }
         self.pad.poll();
-        self.kind = cfg.filter;
+        (self.kind, self.sync) = (cfg.filter, cfg.sync);
         true
     }
 
@@ -435,18 +446,30 @@ impl Window {
         if self.note.1 > 0 { self.note.1 -= 1; ui::stamp(dots, pw, &self.note.0); }
         if self.effect.as_mut().is_some_and(|e| !e.draw(dots, pw)) { self.effect = None; }
         if self.ra.toasts.front_mut().is_some_and(|t| !t.draw(dots, pw, &self.art.map)) { self.ra.toasts.pop_front(); }
-        (self.dib.w, self.dib.h) = (pw as i32, -(ph as i32));
-        let dc = GetDC(self.hwnd);
-        SetStretchBltMode(dc, 3);
-        StretchDIBits(dc, x, y, w, h, 0, 0, pw as i32, ph as i32, dots.as_ptr().cast(), &self.dib, 0, 0x00CC_0020);
-        for (bx, by, bw, bh) in [(0, 0, x, ch), (x + w, 0, cw - x - w, ch), (0, 0, cw, y), (0, y + h, cw, ch - y - h)] {
-            if bw > 0 && bh > 0 { PatBlt(dc, bx, by, bw, bh, 0x42); }
+        // The place of the window may change at any time, and the rate of the screen with it: asked now and then.
+        self.beat = self.beat.wrapping_add(1);
+        if self.beat % 64 == 1 { self.rate = screen::rate(&monitor(self.hwnd).name); }
+        let now = Instant::now();
+        if self.free.is_some_and(|t| t < now) { self.free = None; }
+        let every = if self.sync && self.free.is_none() { screen::every(self.rate, 1.0 / self.period.as_secs_f64()) } else { 0 };
+        if self.again.is_some_and(|t| t < now) { self.screen = screen::Screen::open(self.hwnd); self.again = self.screen.is_none().then(|| now + Duration::from_secs(2)); }
+        self.every = 0;
+        if let Some(s) = &mut self.screen {
+            if s.show((cw, ch), &screen::Shown { place: (x, y, w, h), size: (pw, ph), dots }, every) { self.every = every; } else { (self.screen, self.again) = (None, Some(now)); }
+        } else {
+            (self.dib.w, self.dib.h) = (pw as i32, -(ph as i32));
+            let dc = GetDC(self.hwnd);
+            SetStretchBltMode(dc, 3);
+            StretchDIBits(dc, x, y, w, h, 0, 0, pw as i32, ph as i32, dots.as_ptr().cast(), &self.dib, 0, 0x00CC_0020);
+            for (bx, by, bw, bh) in [(0, 0, x, ch), (x + w, 0, cw - x - w, ch), (0, 0, cw, y), (0, y + h, cw, ch - y - h)] {
+                if bw > 0 && bh > 0 { PatBlt(dc, bx, by, bw, bh, 0x42); }
+            }
+            ReleaseDC(self.hwnd, dc);
         }
-        ReleaseDC(self.hwnd, dc);
         if over { self.filter.again(); }
     }
     /// Menus stay sharp, whatever the filter of the games.
-    unsafe fn menus(&mut self, s: &Screen) { self.kind = 0; self.show(&Source { dots: s, stride: ui::PW, sub: 0, left: 0, w: ui::PW, h: ui::PH, scale: &[(1, 1); ui::PH] }); }
+    unsafe fn menus(&mut self, s: &Screen) { (self.kind, self.period) = (0, TICK); self.show(&Source { dots: s, stride: ui::PW, sub: 0, left: 0, w: ui::PW, h: ui::PH, scale: &[(1, 1); ui::PH] }); }
 
     /// The sound of a picture, with the small sounds of the program over it.
     unsafe fn hear(&mut self, pcm: &[[i16; 2]], volume: u8) {
@@ -457,7 +480,15 @@ impl Window {
     }
     /// The game is stopped: only the small sounds.
     unsafe fn hush(&mut self, volume: u8) { if !self.voice.is_empty() { self.hear(&[[0; 2]; 829], volume); } }
+    /// Until the next picture: when the screen is ready for it, or `period` after the last one.
     fn wait(&mut self, period: Duration) {
+        if self.every > 0 {
+            if let Some(s) = &self.screen { unsafe { s.wait(); } }
+            self.due = Instant::now();
+            // Not held back: a timer for a while.
+            if !self.pace.beat(self.period.as_secs_f64()) { (self.free, self.pace) = (Some(self.due + Duration::from_secs(2)), screen::Pace::new(TICK.as_secs_f64())); }
+            return;
+        }
         self.due += period;
         match self.due.checked_duration_since(Instant::now()) {
             Some(d) => std::thread::sleep(d),
@@ -531,6 +562,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
     let mut stale = u32::MAX;
     w.hold(c.kind.plug);
     w.due = Instant::now();
+    crash::playing(Some((id, c)));
     let open = loop {
         if !w.poll(cfg) { break false; }
         tick = tick.wrapping_add(1);
@@ -610,7 +642,9 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             if w.ra.frame(c, cfg) { w.voice = ui::chime(true, RATE); write_config(cfg); }
             if count % Rewind::EVERY == 0 { past.push(c); }
         }
-        if !fast && !back { w.mixer.step = Mixer::step(c.pal); w.hear(&c.pcm, cfg.volume); }
+        let queue = w.sound.queued();
+        w.period = period(c);
+        if !fast && !back { w.mixer.step = if w.every > 0 { Mixer::paced(c.pal, w.period.as_secs_f64(), w.pace.real, queue) } else { Mixer::step(c.pal) }; w.hear(&c.pcm, cfg.volume); }
         // The game answers some pictures late: that much is played ahead, shown, then taken back.
         if ahead > 0 {
             c.put(&mut now);
@@ -620,9 +654,10 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         if ahead > 0 { c.take(&now); }
         // The sound card has its own clock: follow it, so that its queue never runs dry nor overflows.
         let queue = w.sound.queued();
-        let tick = period(c);
+        let tick = w.period;
         w.wait(if fast || queue == 0 { tick } else if queue > 4 { tick + tick / 200 } else if queue < 3 { tick - tick / 200 } else { tick });
     };
+    crash::playing(None);
     w.hold(Plug::Pads);
     w.effect = None;
     w.voice.clear();
@@ -663,6 +698,23 @@ fn start(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// --window <game> [pictures]: as it is played, on the screen; then how regular the pictures were.
+pub fn measure(path: &Path, n: u32) {
+    let e = Entry { name: path.file_stem().unwrap_or_default().to_string_lossy().into(), kind: 0, place: Place::File(path.into()), patch: None };
+    let (mut cfg, mut c) = (read_config(), match e.open() { Ok(c) => c, Err(why) => return println!("REFUSE {why}") });
+    unsafe {
+        let mut w = Window::open(&e.name, true);
+        w.test = Some((n, vec![]));
+        play(&mut w, &mut cfg, &mut c, &e, false, false);
+        // The first second starts everything.
+        let all: Vec<f64> = w.test.take().map_or(vec![], |t| t.1).windows(2).skip(60).map(|t| (t[1] - t[0]).as_secs_f64() * 1000.0).collect();
+        let (own, mean) = (period(&c).as_secs_f64() * 1000.0, all.iter().sum::<f64>() / all.len().max(1) as f64);
+        let off = |by: f64| all.iter().filter(|t| (*t - mean).abs() > by).count();
+        println!("image={} ecran={} par_image={} jeu={own:.2} moyenne={mean:.2} pire={:.2} ecarts_1ms={} ecarts_5ms={} sur={} file_son={}", match &w.screen { Some(s) if s.graphics => "direct3d", Some(_) => "direct3d_processeur", None => "gdi" }, w.rate, w.every, all.iter().fold(0.0, |a, &b| b.max(a)), off(1.0), off(5.0), all.len(), w.sound.queued());
+        DestroyWindow(w.hwnd);
+    }
+}
+
 /// `dir`: a folder or an archive to look into, instead of the usual one.
 pub fn launcher(dir: Option<&Path>) {
     let mut cfg = read_config();
@@ -671,6 +723,7 @@ pub fn launcher(dir: Option<&Path>) {
     let list = games(&cfg.dir);
     let mut l = Launcher::new(cfg, list);
     l.mods = config_path().with_file_name("mods");
+    if crash::news() { l.status = trf!("LE PROGRAMME S'EST ARRETE LA DERNIERE FOIS. RAPPORT: {}", "THE PROGRAM CRASHED LAST TIME. REPORT: {}", crash::path().display()); }
     // Where the last question to GameBanana is answered: older ones no longer matter.
     let mut web: Option<Receiver<Result<mods::Page, String>>> = None;
     unsafe {

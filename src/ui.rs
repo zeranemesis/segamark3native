@@ -155,6 +155,8 @@ pub struct Config {
     pub filter: u8, pub ahead: u8, pub fast: u8, pub glasses: u8, pub boost: u8, pub rate: u8, pub place: u8,
     /// More than 8 sprites on a line, FM chip, left edge hidden while it scrolls.
     pub all: bool, pub fm: bool, pub crop: bool,
+    /// Pictures in step with the screen.
+    pub sync: bool,
     /// Texts in English, or in French.
     pub english: bool,
     /// Covers of the games, from the Internet.
@@ -171,7 +173,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { dir: PathBuf::new(), full: true, filter: 0, ahead: 0, fast: 1, glasses: 2, boost: 0, rate: 0, place: 0, all: true, fm: true, crop: false, english: lang::usual(), covers: true, volume: 10, keys: [0; N], favorites: vec![], recents: vec![],
+        Config { dir: PathBuf::new(), full: true, filter: 0, ahead: 0, fast: 1, glasses: 2, boost: 0, rate: 0, place: 0, all: true, fm: true, crop: false, sync: true, english: lang::usual(), covers: true, volume: 10, keys: [0; N], favorites: vec![], recents: vec![],
             user: String::new(), token: String::new(), waiting: vec![], ask: None, said: String::new() }
     }
 }
@@ -193,6 +195,7 @@ impl Config {
                 "sprites" => c.all = v == "1",
                 "fm" => c.fm = v == "1",
                 "bord" => c.crop = v == "1",
+                "synchro" => c.sync = v == "1",
                 "langue" => c.english = v == "en",
                 "jaquettes" => c.covers = v == "1",
                 "volume" => c.volume = below(11, 10),
@@ -210,7 +213,7 @@ impl Config {
         c
     }
     pub fn write(&self) -> String {
-        let mut t = format!("dossier={}\nplein_ecran={}\nfiltre={}\navance={}\nrapide={}\nlunettes={}\nprocesseur={}\ncadence={}\nconsole={}\nsprites={}\nfm={}\nbord={}\njaquettes={}\nvolume={}\nlangue={}\ntouches={}\ncompte={}\njeton={}\n", self.dir.display(), self.full as u8, self.filter, self.ahead, self.fast, self.glasses, self.boost, self.rate, self.place, self.all as u8, self.fm as u8, self.crop as u8, self.covers as u8, self.volume, if self.english { "en" } else { "fr" }, self.keys.map(|k| k.to_string()).join(" "), self.user, self.token);
+        let mut t = format!("dossier={}\nplein_ecran={}\nfiltre={}\navance={}\nrapide={}\nlunettes={}\nprocesseur={}\ncadence={}\nconsole={}\nsprites={}\nfm={}\nbord={}\nsynchro={}\njaquettes={}\nvolume={}\nlangue={}\ntouches={}\ncompte={}\njeton={}\n", self.dir.display(), self.full as u8, self.filter, self.ahead, self.fast, self.glasses, self.boost, self.rate, self.place, self.all as u8, self.fm as u8, self.crop as u8, self.sync as u8, self.covers as u8, self.volume, if self.english { "en" } else { "fr" }, self.keys.map(|k| k.to_string()).join(" "), self.user, self.token);
         for f in &self.favorites { t += &format!("favori={f}\n"); }
         for r in &self.recents { t += &format!("recent={r}\n"); }
         for w in &self.waiting { t += &format!("attente={} {} {} {}\n", w.user, w.id, w.hash, w.when); }
@@ -229,7 +232,7 @@ fn turn(at: u8, n: usize, back: bool) -> u8 { ((at as usize + if back { n - 1 } 
 #[derive(Clone, Copy, PartialEq)]
 enum Page { Settings, Keys, Account, Help }
 struct Settings { page: Page, at: usize, waiting: bool, user: String, pass: String }
-const SETTINGS: usize = 18;
+const SETTINGS: usize = 19;
 /// The other keys, on the keyboard and on the pad.
 fn help() -> [(&'static str, &'static str); 10] { [(tr("PISTOLET, MOLETTE, BOULE", "LIGHT GUN, PADDLE, BALL"), tr("SOURIS", "MOUSE")), ("MENU", tr("ECHAP", "ESC")), (tr("PLEIN ECRAN", "FULL SCREEN"), "F11"), (tr("SAUVER L'ETAT", "SAVE STATE"), "F5"), (tr("CHARGER L'ETAT", "LOAD STATE"), "F7"), (tr("AVANCE RAPIDE", "FAST FORWARD"), tr("TENIR TAB", "HOLD TAB")),
     (tr("REVENIR EN ARRIERE", "REWIND"), tr("TENIR RETOUR", "HOLD BACKSPACE")), (tr("MANETTE: MENU", "PAD: MENU"), "SELECT+START"), (tr("MANETTE: RAPIDE", "PAD: FAST FORWARD"), tr("GACHETTE DROITE", "RIGHT TRIGGER")), (tr("MANETTE: REVENIR", "PAD: REWIND"), tr("GACHETTE GAUCHE", "LEFT TRIGGER"))] }
@@ -244,12 +247,12 @@ impl Settings {
                     match i.key { Some(0x1B) => self.waiting = false, Some(k) => { c.keys[self.at] = k; self.waiting = false; } None => {} }
                     return false;
                 }
-                if i.back { self.page = Page::Settings; self.at = 14; return false; }
+                if i.back { self.page = Page::Settings; self.at = 15; return false; }
                 if i.ok { if self.at == N { c.keys = [0; N]; } else { self.waiting = true; } }
                 self.at = step(self.at, N + 1, i);
             }
             Page::Account => {
-                if i.back { *self = Settings { at: 15, ..Settings::new() }; return false; }
+                if i.back { *self = Settings { at: 16, ..Settings::new() }; return false; }
                 if !c.token.is_empty() { if i.ok { c.token.clear(); c.said.clear(); } return false; }
                 let field = match self.at { 0 => Some(&mut self.user), 1 => Some(&mut self.pass), _ => None };
                 if let Some(f) = field { if i.erase { f.pop(); } if f.chars().count() < 64 { *f += &i.text; } }
@@ -270,21 +273,22 @@ impl Settings {
                         0 => c.full = !c.full,
                         1 => c.volume = if less { c.volume.saturating_sub(1) } else if i.ok && c.volume == 10 { 0 } else { (c.volume + 1).min(10) },
                         2 => c.filter = turn(c.filter, names().len(), less),
-                        3 => c.all = !c.all,
-                        4 => c.fm = !c.fm,
-                        5 => c.crop = !c.crop,
-                        6 => c.glasses = turn(c.glasses, glasses().len(), less),
-                        7 => c.boost = turn(c.boost, boost().len(), less),
-                        8 => c.rate = turn(c.rate, rate().len(), less),
-                        9 => c.place = turn(c.place, place().len(), less),
-                        10 => c.ahead = turn(c.ahead, ahead().len(), less),
-                        11 => c.fast = turn(c.fast, FAST.len(), less),
-                        12 => c.covers = !c.covers,
-                        13 => { let d = Config::default(); (c.volume, c.filter, c.all, c.fm, c.crop, c.glasses, c.boost, c.rate, c.place, c.ahead, c.fast) = (d.volume, d.filter, d.all, d.fm, d.crop, d.glasses, d.boost, d.rate, d.place, d.ahead, d.fast); }
-                        17 => { c.english = !c.english; lang::set(c.english); }
+                        3 => c.sync = !c.sync,
+                        4 => c.all = !c.all,
+                        5 => c.fm = !c.fm,
+                        6 => c.crop = !c.crop,
+                        7 => c.glasses = turn(c.glasses, glasses().len(), less),
+                        8 => c.boost = turn(c.boost, boost().len(), less),
+                        9 => c.rate = turn(c.rate, rate().len(), less),
+                        10 => c.place = turn(c.place, place().len(), less),
+                        11 => c.ahead = turn(c.ahead, ahead().len(), less),
+                        12 => c.fast = turn(c.fast, FAST.len(), less),
+                        13 => c.covers = !c.covers,
+                        14 => { let d = Config::default(); (c.volume, c.filter, c.sync, c.all, c.fm, c.crop, c.glasses, c.boost, c.rate, c.place, c.ahead, c.fast) = (d.volume, d.filter, d.sync, d.all, d.fm, d.crop, d.glasses, d.boost, d.rate, d.place, d.ahead, d.fast); }
+                        18 => { c.english = !c.english; lang::set(c.english); }
                         _ if !i.ok => {}
-                        14 => { self.page = Page::Keys; self.at = 0; return false; }
-                        15 => { *self = Settings { page: Page::Account, user: c.user.clone(), ..Settings::new() }; return false; }
+                        15 => { self.page = Page::Keys; self.at = 0; return false; }
+                        16 => { *self = Settings { page: Page::Account, user: c.user.clone(), ..Settings::new() }; return false; }
                         _ => { self.page = Page::Help; return false; }
                     }
                 }
@@ -298,11 +302,11 @@ impl Settings {
         match self.page {
             Page::Settings => {
                 let (x, y) = menu(s, tr("REGLAGES", "SETTINGS"), &[line(tr("PLEIN ECRAN", "FULL SCREEN"), ""), line("VOLUME", ""),
-                line(tr("FILTRE", "FILTER"), names()[c.filter as usize]), line(tr("SPRITES SANS CLIGNOTER", "NO SPRITE FLICKER"), ""), line(tr("SON FM (JAPON)", "FM SOUND (JAPAN)"), ""), line(tr("CACHER LE BORD GAUCHE", "HIDE THE LEFT EDGE"), ""),
+                line(tr("FILTRE", "FILTER"), names()[c.filter as usize]), line(tr("IMAGE CALEE SUR L'ECRAN", "SYNC TO THE SCREEN"), ""), line(tr("SPRITES SANS CLIGNOTER", "NO SPRITE FLICKER"), ""), line(tr("SON FM (JAPON)", "FM SOUND (JAPAN)"), ""), line(tr("CACHER LE BORD GAUCHE", "HIDE THE LEFT EDGE"), ""),
                 line(tr("JEUX 3-D", "3-D GAMES"), glasses()[c.glasses as usize]), line(tr("PROCESSEUR", "PROCESSOR"), boost()[c.boost as usize].0), line(tr("IMAGES PAR SECONDE", "FRAMES PER SECOND"), rate()[c.rate as usize]), line("CONSOLE", place()[c.place as usize]),
                 line(tr("REPONSE", "RESPONSE"), ahead()[c.ahead as usize]),
                 line(tr("AVANCE RAPIDE", "FAST FORWARD"), &format!("X{}", FAST[c.fast as usize])), line(tr("JAQUETTES (INTERNET)", "COVERS (INTERNET)"), ""), line(tr("REGLAGES D'ORIGINE", "DEFAULT SETTINGS"), ""), line(tr("TOUCHES", "KEYS"), "..."), line("RETROACHIEVEMENTS", if c.token.is_empty() { tr("NON CONNECTE", "NOT CONNECTED") } else { &c.user }), line(tr("AUTRES COMMANDES", "OTHER CONTROLS"), "..."), line("LANGUE / LANGUAGE", tr("FRANCAIS", "ENGLISH"))], self.at, tick);
-                for (k, on) in [(0, c.full), (3, c.all), (4, c.fm), (5, c.crop), (12, c.covers)] {
+                for (k, on) in [(0, c.full), (3, c.sync), (4, c.all), (5, c.fm), (6, c.crop), (13, c.covers)] {
                     let y = y + k * 16 - 1;
                     round(s, x - 22, y, 22, 10, 5, if on { 0x4FB860 } else { GREY });
                     round(s, if on { x - 11 } else { x - 21 }, y + 1, 10, 8, 4, WHITE);
