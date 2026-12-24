@@ -92,7 +92,7 @@ Ce fichier n'est envoyé à personne ; tu peux le joindre à une [demande sur Gi
 
 Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au bout.
 
-- Quelques programmes de test et démos restent figés ou vides ; le prototype v1.0 de Gekioko PunPun Maru reste noir.
+- Quelques programmes de test et démos restent figés ou vides.
 - Certains jeux n'ont fait aucun son au démarrage, sans qu'on ait vérifié un par un si c'est normal.
 - Manettes, visée à la souris et connexion à RetroAchievements encore peu essayées.
 

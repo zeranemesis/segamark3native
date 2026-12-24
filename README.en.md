@@ -92,7 +92,7 @@ This file is sent to nobody; you can attach it to an [issue on GitHub](https://g
 
 Young version: every game has been started, none has been played to the end.
 
-- A few test programs and demos stay frozen or empty; the v1.0 prototype of Gekioko PunPun Maru stays black.
+- A few test programs and demos stay frozen or empty.
 - Some games made no sound when starting, and we have not checked one by one whether that is normal.
 - Gamepads, aiming with the mouse and signing in to RetroAchievements have been tried little so far.
 
