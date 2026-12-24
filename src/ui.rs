@@ -136,6 +136,8 @@ pub fn pad_jobs(own: &[u8; JOBS]) -> [u16; JOBS] {
     let taken = own.iter().filter(|&&b| b != 0).fold(0u16, |t, &b| t | 1 << (b - 1));
     std::array::from_fn(|k| if own[k] != 0 { 1 << (own[k] - 1) } else { [0b0101, 0b1010, 1 << 9, 0, 0][k] & !taken })
 }
+/// Whether a pad has its button `k` of `PAD` down that its own player gave to nothing.
+pub fn unused(own: &PadKeys, raw: &[u16; 2], k: u8) -> bool { (0..2).any(|p| raw[p] >> k & 1 != 0 && !own[p].contains(&(k + 1))) }
 /// How far a stick goes before it counts, in hundredths.
 pub const DEAD: [u8; 5] = [15, 25, 37, 50, 65];
 
@@ -1339,6 +1341,9 @@ mod tests {
         for _ in 0..3 { press(&mut c, |i| i.down = true); } press(&mut c, |i| i.ok = true); press(&mut c, |i| i.pad = Some(2));
         press(&mut c, |i| i.back = true);
         assert!(c.pad == [[5, 0, 0, 3, 0], [0; JOBS]] && pad_jobs(&c.pad[0]) == [16, 10, 512, 4, 0] && pad_jobs(&c.pad[1]) == [5, 10, 512, 0, 0]);
+        // The left trigger given by the second player still goes back in time for the first.
+        let own = [[0; JOBS], [7, 0, 0, 0, 0]];
+        assert!(unused(&own, &[64, 0], 6) && !unused(&own, &[0, 64], 6) && unused(&own, &[0, 128], 7) && !unused(&own, &[64, 64], 7));
         // Connecting: the password goes to the server only.
         press(&mut c, |i| i.down = true); press(&mut c, |i| i.ok = true);
         press(&mut c, |i| i.text = "Moi".into()); press(&mut c, |i| i.ok = true); press(&mut c, |i| i.text = "secret".into()); press(&mut c, |i| i.ok = true); press(&mut c, |i| i.ok = true);

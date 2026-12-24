@@ -123,9 +123,9 @@ type ReadPad = unsafe extern "system" fn(u32, *mut PadState) -> u32;
 /// Buttons as the console counts them for its first player, then those of the menus.
 const UP: u16 = 1; const DOWN: u16 = 2; const LEFT: u16 = 4; const RIGHT: u16 = 8; const A: u16 = 16; const B: u16 = 32; const START: u16 = 64; const SELECT: u16 = 128; const L: u16 = 256; const R: u16 = 512;
 /// Two pads at most, the first ones that answer: Xbox-compatible ones, looked up at run time so that the program starts
-/// without the DLL, or else any other kind. `now`, `pull`: buttons of each, triggers of either.
+/// without the DLL, or else any other kind. `now`: buttons of each.
 /// shortcut: an Xbox pad and one of another kind do not work together, as Windows shows the first ones twice; tell them apart if someone needs both.
-struct Pad { read: Option<ReadPad>, wait: [u32; 8], now: [u16; 2], pull: [bool; 2],
+struct Pad { read: Option<ReadPad>, wait: [u32; 8], now: [u16; 2],
     /// Every button of each, in the order of `ui::PAD`; how far a stick must go, out of 32768.
     raw: [u16; 2], dead: i32 }
 
@@ -133,11 +133,11 @@ impl Pad {
     unsafe fn open() -> Pad {
         let m = LoadLibraryA(b"xinput9_1_0.dll\0".as_ptr());
         let f = if m.is_null() { null() } else { GetProcAddress(m, b"XInputGetState\0".as_ptr()) };
-        Pad { read: if f.is_null() { None } else { Some(std::mem::transmute::<Ptr, ReadPad>(f)) }, wait: [0; 8], now: [0; 2], pull: [false; 2], raw: [0; 2], dead: 12000 }
+        Pad { read: if f.is_null() { None } else { Some(std::mem::transmute::<Ptr, ReadPad>(f)) }, wait: [0; 8], now: [0; 2], raw: [0; 2], dead: 12000 }
     }
     /// Once for each picture.
     unsafe fn poll(&mut self) {
-        (self.now, self.pull, self.raw) = ([0; 2], [false; 2], [0; 2]);
+        (self.now, self.raw) = ([0; 2], [0; 2]);
         let dead = self.dead;
         let to = |list: &[(u32, u16)], down: u32| list.iter().fold(0, |s, &(bit, b)| if down & bit != 0 { s | b } else { s });
         let mut found = 0;
@@ -145,22 +145,21 @@ impl Pad {
             if found == 2 || id == 4 && found > 0 { return; }
             // Asking for an absent pad is slow: retry every two seconds.
             if self.wait[id] > 0 { self.wait[id] -= 1; continue; }
-            let (now, pull, raw) = if id < 4 {
+            let (now, raw) = if id < 4 {
                 let mut s = PadState::default();
                 if !self.read.is_some_and(|read| read(id as u32, &mut s) == 0) { self.wait[id] = 120; continue; }
                 let axis = |v: i16, lo: u16, hi: u16| if (v as i32) < -dead { lo } else if v as i32 > dead { hi } else { 0 };
                 (to(&[(0x1000, A), (0x2000, B), (0x4000, A), (0x8000, B), (0x100, L), (0x200, R), (0x20, SELECT), (0x10, START), (1, UP), (2, DOWN), (4, LEFT), (8, RIGHT)], s.buttons as u32)
-                    | axis(s.lx, LEFT, RIGHT) | axis(s.ly, DOWN, UP), s.triggers.map(|t| t > 100),
+                    | axis(s.lx, LEFT, RIGHT) | axis(s.ly, DOWN, UP),
                     to(&[(0x1000, 1), (0x2000, 2), (0x4000, 4), (0x8000, 8), (0x100, 16), (0x200, 32), (0x20, 256), (0x10, 512), (0x40, 1024), (0x80, 2048)], s.buttons as u32) | (s.triggers[0] > 100) as u16 * 64 | (s.triggers[1] > 100) as u16 * 128)
             } else {
                 let mut s = Stick { size: size_of::<Stick>() as u32, flags: 0xFF, ..Stick::default() };
                 if joyGetPosEx(id as u32 - 4, &mut s) != 0 { self.wait[id] = 120; continue; }
                 let axis = |v: u32, lo: u16, hi: u16| if (v as i32) < 0x8000 - dead { lo } else if v as i32 > 0x8000 + dead { hi } else { 0 };
                 let hat = if s.hat > 35900 { 0 } else { [UP, UP | RIGHT, RIGHT, RIGHT | DOWN, DOWN, DOWN | LEFT, LEFT, LEFT | UP][(s.hat as usize + 2250) / 4500 % 8] };
-                (to(&[(1, A), (2, B), (4, A), (8, B), (16, L), (32, R), (256, SELECT), (512, START)], s.buttons) | hat | axis(s.x, LEFT, RIGHT) | axis(s.y, UP, DOWN), [s.buttons & 64 != 0, s.buttons & 128 != 0], s.buttons as u16 & 0xFFF)
+                (to(&[(1, A), (2, B), (4, A), (8, B), (16, L), (32, R), (256, SELECT), (512, START)], s.buttons) | hat | axis(s.x, LEFT, RIGHT) | axis(s.y, UP, DOWN), s.buttons as u16 & 0xFFF)
             };
             (self.now[found], self.raw[found]) = (now, raw);
-            for k in 0..2 { self.pull[k] |= pull[k]; }
             found += 1;
         }
     }
@@ -671,10 +670,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         stale &= b;
         // Backspace or the left trigger goes back in time, Tab or the right one runs faster.
         let front = w.front();
-        // Unless the game was given them.
-        let given = |k: u8| w.pads.as_flattened().contains(&(k + 1));
         let held = |k: u16, pull: bool| front && (pull || free(k) && GetAsyncKeyState(k as i32) < 0);
-        let (back, fast) = (held(0x08, w.pad.pull[0] && !given(6)), held(0x09, w.pad.pull[1] && !given(7)));
+        let (back, fast) = (held(0x08, ui::unused(&w.pads, &w.pad.raw, 6)), held(0x09, ui::unused(&w.pads, &w.pad.raw, 7)));
         // Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
         if w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot, codes.clone())); }
