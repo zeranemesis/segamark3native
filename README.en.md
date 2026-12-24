@@ -8,14 +8,17 @@ Your Master System and Mark III games recompiled to native x86-64 code for Windo
 
 ## Getting started
 
-Download `segamark3native-0.4.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
+Download `segamark3native-0.5.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
 64-bit Windows is required. The program is not signed: Windows or an antivirus may ask for confirmation, or block it.
 
 - Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.
 - Or drop a game, a zip or a folder on the program.
 - Player 1: arrows, W and X, Enter for PAUSE. Player 2: I J K L, G and H. Everything can be changed in SETTINGS, KEYS.
 - Light gun, paddle and trackball: the mouse, in the games that use them.
-- Esc in a game: menu, settings and BACK TO THE LAUNCHER. Esc in the launcher: quit. F5 / F7: save / load a state (6 slots with their picture, chosen in the menu).
+- F1 in a game: the menu, with saved states, achievements, codes, settings and BACK TO THE LAUNCHER. F1 again: back to the game, from anywhere in the menu. Esc opens it too.
+  In the launcher, F1 opens the settings, folder of the games included, and Esc quits.
+- Menus work with the keyboard, a pad or the mouse: click to choose, right click to go back, wheel to scroll.
+- F5 / F7: save / load a state (6 slots with their picture, chosen in the menu).
   Tab: fast forward. Backspace: rewind.
 - Everything opens in full screen. F11, Alt+Enter or the FULL SCREEN setting switch to a window; a game always starts in full screen.
 - Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
@@ -48,7 +51,7 @@ Only folder written to: `%APPDATA%\segamark3native` (settings, saves, states, ch
 
 ## Cheat codes
 
-In a game: Esc, then CHEAT CODES. Enter turns a code on or off, Del deletes it, ADD A CODE asks for a new one and its name.
+In a game: F1, then CHEAT CODES. Enter turns a code on or off, Del deletes it, ADD A CODE asks for a new one and its name.
 
 - Game Genie: `123-456` or `123-456-789`. It changes the program of the game, without touching the file.
 - Action Replay: `00C0-A103`. It holds a value in memory, written again on every frame.
