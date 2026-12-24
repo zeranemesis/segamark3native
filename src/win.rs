@@ -307,7 +307,9 @@ struct Window { hwnd: Ptr, dib: Dib,
     /// To measure: pictures left, and when each one went; whether the game is given the rate of the screen, whatever it is.
     test: Option<(u32, Vec<Instant>)>, fake: bool,
     /// Filters by Direct3D even without a graphics card; a picture read back from it.
-    force: bool, back: Vec<u32> }
+    force: bool, back: Vec<u32>,
+    /// Where the mouse was last, in the window.
+    cursor: [i32; 2] }
 
 /// Covers the screen; gives where the window was.
 unsafe fn fill(hwnd: Ptr) -> [i32; 4] {
@@ -327,6 +329,7 @@ impl Window {
         let dib = Dib { size: 40, w: 0, h: 0, planes: 1, bits: 32, comp: 0, image: 0, xp: 0, yp: 0, used: 0, important: 0 };
         SetProcessDPIAware();
         timeBeginPeriod(1);
+        let _ = ui::USUAL_KEYS.set(ui::PLACES.map(|p| usual(p)));
         RegisterClassW(&WndClass { style: 3, proc, cls: 0, wnd: 0, inst: null(), icon: null(), cursor: LoadCursorW(null(), 32512 as Ptr), brush: GetStockObject(4), menu: null(), name: class.as_ptr() });
         let hwnd = CreateWindowExW(0, class.as_ptr(), name.as_ptr(), 0x00CF_0000, 100, 100, 1296, 759, null(), null(), null(), null());
         assert!(!hwnd.is_null(), "fenetre refusee par Windows");
@@ -334,7 +337,7 @@ impl Window {
         let place = if full { fill(hwnd) } else { [0; 4] };
         ShowWindow(hwnd, 5);
         let (screen, pace) = (screen::Screen::open(hwnd), screen::Pace::new(TICK.as_secs_f64()));
-        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![] }
+        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![], cursor: [0; 2] }
     }
 
     /// Reads messages into `input`; false once the window is closed.
@@ -355,10 +358,24 @@ impl Window {
                         0x0D if m.msg == 0x104 => cfg.full ^= new, // Alt+Enter
                         0x0D => i.ok |= new, 0x1B => i.back |= new,
                         0x7A => cfg.full ^= new, // F11
+                        0x70 => i.toggle |= new, // F1
                         0x09 => i.menu |= new, 0x21 => i.page_up = true, 0x22 => i.page_down = true, 0x08 => i.erase = true,
                         _ => {}
                     }
                 }
+                // The mouse in the menus. Windows also says that it moved when it did not.
+                0x200 | 0x201 | 0x204 => {
+                    let at = [m.l as i16 as i32, (m.l >> 16) as i16 as i32];
+                    if m.msg != 0x200 || at != self.cursor {
+                        let mut rc = [0; 4];
+                        GetClientRect(self.hwnd, &mut rc);
+                        let (x, y, w, h) = fit(rc[2], rc[3], (ui::W as i32, ui::H as i32));
+                        if w > 0 && h > 0 { i.mouse = Some([(at[0] - x) * ui::W as i32 / w, (at[1] - y) * ui::H as i32 / h]); }
+                    }
+                    self.cursor = at;
+                    i.click |= m.msg == 0x201; i.away |= m.msg == 0x204;
+                }
+                0x20A => if (m.w >> 16) as i16 > 0 { i.up = true } else { i.down = true }, // the wheel
                 0x102 => if let Some(c) = char::from_u32(m.w as u32) { if !c.is_control() { i.text.push(c); } },
                 _ => {}
             }
@@ -556,6 +573,16 @@ fn tune(c: &mut Console, cfg: &Config) {
 /// Games only look for these when they start.
 fn early(cfg: &Config) -> (bool, u8, u8) { (cfg.fm, cfg.rate, cfg.place) }
 
+/// The middle of the game three times larger, through the filter chosen, and its width.
+fn glimpse([alone, through]: &mut [Filter; 2], s: &Source, cfg: &Config) -> Option<(Vec<u32>, usize)> {
+    let (w, h) = (170.min(s.w), 128.min(s.h));
+    alone.mist = cfg.mist;
+    let dots = alone.plain(s)?;
+    let part: Vec<u32> = (0..h).flat_map(|y| &dots[(y + (s.h - h) / 2) * s.w + (s.w - w) / 2..][..w]).copied().collect();
+    let (wide, _, dots) = through.apply(cfg.filter, &Source { dots: &part, stride: w, sub: w, left: 0, w, h, scale: &[(1, 1); 128] }, (3 * w, 3 * h));
+    Some((dots.to_vec(), wide))
+}
+
 /// Plays until the user leaves; false if the window was closed.
 unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, from_launcher: bool, resume: bool) -> bool {
     let id = &e.id();
@@ -605,6 +632,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
     if resume { load(w, c, latest(id, LEFT_THERE + 1).unwrap_or(slot)); }
     let mut before = early(cfg);
     let mut pause: Option<Pause> = None;
+    // For the picture beside the filters: the game alone, then through the filter.
+    let mut look: [Filter; 2] = Default::default();
     let mut screen: Box<Screen> = vec![0; ui::PW * ui::PH].into_boxed_slice().try_into().unwrap();
     let (mut tick, mut combo) = (0u32, false);
     // Buttons still down since a menu: not for the game until they are released.
@@ -634,7 +663,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             let wide = fit(ui::W as i32, ui::H as i32, shape(&c.source())).2 as usize;
             screen.fill(0);
             ui::picture(&mut screen, &c.source(), ((ui::W - wide) / 2, 0, wide, ui::H), true);
-            p.draw(&mut screen, cfg, &title, (8 * SHOT.0, 7 * SHOT.1), (&w.ra.book, &w.art.map), tick);
+            let view = if p.looks() { glimpse(&mut look, &c.source(), cfg) } else { None };
+            p.draw(&mut screen, cfg, &title, (8 * SHOT.0, 7 * SHOT.1), (&w.ra.book, &w.art.map), tick, view.as_ref());
             w.menus(&screen);
             w.hush(cfg.volume);
             w.wait(TICK);
@@ -672,9 +702,9 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         let front = w.front();
         let held = |k: u16, pull: bool| front && (pull || free(k) && GetAsyncKeyState(k as i32) < 0);
         let (back, fast) = (held(0x08, ui::unused(&w.pads, &w.pad.raw, 6)), held(0x09, ui::unused(&w.pads, &w.pad.raw, 7)));
-        // Escape, or Select and Start together on the pad.
+        // F1, Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
-        if w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot, codes.clone())); }
+        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot, codes.clone())); }
         combo = both;
         let keys = b & !stale;
         // Three times faster than it was played.

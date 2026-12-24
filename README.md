@@ -8,14 +8,17 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.4.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.5.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
 - Ou déposer un jeu, un zip ou un dossier sur le programme.
 - Joueur 1 : flèches, W et X, Entrée pour PAUSE. Joueur 2 : I J K L, G et H. Tout se change dans RÉGLAGES, TOUCHES.
 - Pistolet, molette et boule : la souris, dans les jeux qui s'en servent.
-- Échap en jeu : menu, réglages et RETOUR AU LANCEUR. Échap dans le lanceur : quitter. F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
+- F1 en jeu : le menu, avec les états sauvés, les succès, les codes, les réglages et RETOUR AU LANCEUR. F1 encore : retour au jeu, d'où que l'on soit dans le menu. Échap l'ouvre aussi.
+  Dans le lanceur, F1 ouvre les réglages, dossier des jeux compris, et Échap quitte.
+- Les menus se font au clavier, à la manette ou à la souris : clic pour choisir, clic droit pour revenir, molette pour défiler.
+- F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
   Tab : accéléré. Retour arrière : remonter le temps.
 - Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
@@ -48,7 +51,7 @@ Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, état
 
 ## Codes de triche
 
-En jeu : Échap, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr l'efface, AJOUTER UN CODE en demande un nouveau et son nom.
+En jeu : F1, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr l'efface, AJOUTER UN CODE en demande un nouveau et son nom.
 
 - Game Genie : `123-456` ou `123-456-789`. Il change le programme du jeu, sans toucher au fichier.
 - Action Replay : `00C0-A103`. Il garde une valeur en mémoire, réécrite à chaque image.
