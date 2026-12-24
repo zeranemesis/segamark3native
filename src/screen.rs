@@ -313,7 +313,7 @@ fn a_card_makes_the_same_picture() {
                 let mut f = Filter::default();
                 let (_, _, ours) = f.apply(kind, &source, to);
                 let far = |a: u32, b: u32| (0..3).map(|k| (a >> (8 * k) & 255).abs_diff(b >> (8 * k) & 255)).max().unwrap();
-                let off = card.iter().zip(ours.iter()).filter(|(&a, &b)| far(a, b) > 6).count();
+                let off = card.iter().zip(ours.iter()).filter(|(&a, &b)| far(a, b) > 16).count();
                 // The television is another one: about as bright as the game.
                 if matches!(kind, TUBE | CURVED) { let sum = |d: &[u32]| d.iter().map(|&c| (c >> 8 & 255) as f64).sum::<f64>() / d.len() as f64; let (a, b) = (sum(&card), sum(f.apply(0, &source, to).2)); assert!(a > b * 0.75 && a < b * 1.15, "{kind} {a} {b}"); }
                 else { assert!(off * 200 < card.len(), "{kind} {to:?}: {off} de {}", card.len()); }

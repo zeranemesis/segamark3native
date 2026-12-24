@@ -8,7 +8,7 @@ Your Master System and Mark III games recompiled to native x86-64 code for Windo
 
 ## Getting started
 
-Download `segamark3native-0.3.1-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
+Download `segamark3native-0.4.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
 64-bit Windows is required. The program is not signed: Windows or an antivirus may ask for confirmation, or block it.
 
 - Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.

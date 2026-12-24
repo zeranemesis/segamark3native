@@ -411,7 +411,12 @@ impl Window {
         let (x, y, pw, ph) = fit(rc[2], rc[3], (8 * w, 7 * h));
         if pw <= 0 || ph <= 0 { return; }
         if c.kind.plug == Plug::Gun {
-            let (dx, dy) = (at[0] - zero[0] - x, at[1] - zero[1] - y);
+            let (mut dx, mut dy) = (at[0] - zero[0] - x, at[1] - zero[1] - y);
+            // On the curved glass, the game is not where a flat one has it: as in filter.hlsl.
+            if self.kind == crate::filter::CURVED && self.screen.as_ref().is_some_and(|s| s.graphics || self.force) {
+                let [u, v] = [(dx, pw), (dy, ph)].map(|(d, n)| d as f32 * 2.0 / n as f32 - 1.0);
+                (dx, dy) = (((u * (1.0 + v * v * 0.030) + 1.0) * pw as f32 / 2.0) as i32, ((v * (1.0 + u * u * 0.042) + 1.0) * ph as f32 / 2.0) as i32);
+            }
             if (0..pw).contains(&dx) && (0..ph).contains(&dy) { c.aim = [dx * w / pw + left, dy * h / ph]; }
             return;
         }
@@ -510,7 +515,7 @@ impl Window {
         self.back = back;
     }
     /// Menus stay sharp, whatever the filter of the games.
-    unsafe fn menus(&mut self, s: &Screen) { (self.kind, self.period) = (0, TICK); self.show(&Source { dots: s, stride: ui::PW, sub: 0, left: 0, w: ui::PW, h: ui::PH, scale: &[(1, 1); ui::PH] }); }
+    unsafe fn menus(&mut self, s: &Screen) { (self.kind, self.period, self.filter.mist) = (0, TICK, false); self.show(&Source { dots: s, stride: ui::PW, sub: 0, left: 0, w: ui::PW, h: ui::PH, scale: &[(1, 1); ui::PH] }); }
 
     /// The sound of a picture, with the small sounds of the program over it.
     unsafe fn hear(&mut self, pcm: &[[i16; 2]], volume: u8) {
@@ -634,7 +639,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             w.menus(&screen);
             w.hush(cfg.volume);
             w.wait(TICK);
-            w.kind = cfg.filter;
+            (w.kind, w.filter.mist) = (cfg.filter, cfg.mist);
             match choice {
                 Choice::Stay => {}
                 Choice::Resume => pause = None,
