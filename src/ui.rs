@@ -379,8 +379,8 @@ impl Settings {
     }
     /// True once left.
     fn update(&mut self, i: &Input, c: &mut Config) -> bool {
-        // A click is Enter on its line; the lines of the account take letters, and the help has none to choose.
-        let click = !self.waiting && self.page != Page::Help && self.list(c).mouse(i, &mut self.at, 0, false);
+        // A click is Enter on its line; but the first lines of the account take letters, and the help has none to choose.
+        let click = !self.waiting && self.page != Page::Help && self.list(c).mouse(i, &mut self.at, 0, false) && (self.page != Page::Account || self.at == 2 || !c.token.is_empty());
         let i = &Input { ok: i.ok || click, ..i.clone() };
         match self.page {
             Page::Keys => {
@@ -880,6 +880,7 @@ impl Pause {
         if i.back { return Choice::Resume; }
         let (at, over) = (self.at, (0..8).find(|&k| i.over(Self::line(k))));
         if let Some(k) = over { self.at = k; }
+        self.sure &= self.at == at;
         if i.ok || i.click && over.is_some() {
             match self.at {
                 0 => return Choice::Resume,
@@ -1691,8 +1692,20 @@ mod tests {
         let ok = Input { ok: true, ..Default::default() };
         assert_eq!(p.update(&ok, &mut c, &b), Choice::Stay);
         p.update(&Input { up: true, ..Default::default() }, &mut c, &b); p.update(&Input { down: true, ..Default::default() }, &mut c, &b);
+        // Even when the same click goes elsewhere.
+        p.update(&ok, &mut c, &b); p.update(&at(Pause::line(4), true), &mut c, &b); p.codes = None;
+        assert_eq!(p.update(&at(Pause::line(6), true), &mut c, &b), Choice::Stay);
+        p.sure = false;
         assert_eq!([0; 2].map(|_| p.update(&ok, &mut c, &b)), [Choice::Stay, Choice::Reset]);
         assert_eq!(p.update(&Input { mouse: Some([500, 200]), click: true, ..Default::default() }, &mut c, &b), Choice::Stay);
+        // A click on a field of the account only goes there.
+        let mut p = Settings { page: Page::Account, ..Settings::new(true) };
+        let l = p.list(&c);
+        for k in [1, 0] { p.update(&at([l.x, l.line(k), 0, 0], true), &mut c); }
+        p.update(&Input { text: "Moi".into(), ..Default::default() }, &mut c);
+        assert!(p.user == "Moi" && p.at == 0);
+        p.update(&at([l.x, l.line(2), 0, 0], true), &mut c);
+        assert!(!c.said.is_empty());
         // The launcher: a game, once to choose it, twice to open it; F1 opens and closes the settings, where the folder is.
         let mut l = launcher();
         for _ in 0..2 { l.update(&at([107, 60, 0, 0], true)); }
