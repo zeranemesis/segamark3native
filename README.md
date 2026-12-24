@@ -19,6 +19,8 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
   Tab : accéléré. Retour arrière : remonter le temps.
 - Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
+  Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent dans RÉGLAGES, MANETTES.
+- Une partie de plus de dix secondes est gardée quand on la quitte : dans le lanceur, REPRENDRE LA PARTIE y revient.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
 
 ## Mods
@@ -61,10 +63,12 @@ Un code trouvé pour la Game Gear, ou pour une autre version du jeu, ne fait en 
 
 En français ou en anglais : la langue de Windows choisit au premier lancement, puis la ligne LANGUE / LANGUAGE.
 Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
-Au choix : filtres (xBR, télé, écran LCD), bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
+Au choix : filtres (xBR, télé plate ou bombée, écran LCD), trames fondues en vraies transparences, bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
 « Image calée sur l'écran » règle la cadence sur celle de l'écran, pour des défilements réguliers : écrans de 60, 120, 180 ou 240 Hz,
 et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme.
+Avec une carte graphique, c'est elle qui calcule les filtres, et la télé gagne un halo et un masque ; sans elle, la télé reste plate et plus simple.
+« Réglages propres à ce jeu », dans le menu d'un jeu, garde pour lui seul l'image, la console, les touches et la manette.
 Le son FM, la cadence et la console changent au prochain départ du jeu.
 
 ## Jaquettes
@@ -106,7 +110,7 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
 | `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
 | `mods.rs`, `xdelta.rs` | patchs, GameBanana et espace disque |
-| `screen.rs` | image par Direct3D, calée sur l'écran |
+| `screen.rs`, `filter.hlsl` | image par Direct3D, calée sur l'écran ; filtres de la carte graphique |
 | `crash.rs` | rapport de plantage |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
 | `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |

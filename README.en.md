@@ -19,6 +19,8 @@ Download `segamark3native-0.3.1-windows-x64.zip` from the [Releases](https://git
   Tab: fast forward. Backspace: rewind.
 - Everything opens in full screen. F11, Alt+Enter or the FULL SCREEN setting switch to a window; a game always starts in full screen.
 - Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
+  The buttons of each player, automatic fire and the stick dead zone are chosen in SETTINGS, GAMEPADS.
+- A game played for more than ten seconds is kept when you leave it: in the launcher, RESUME THE GAME goes back to it.
 - A `.sav` or `.srm` save next to the game is picked up the first time; it is never modified.
 
 ## Mods
@@ -61,10 +63,12 @@ A code found for the Game Gear, or for another version of the game, usually does
 
 In French or English: the language of Windows decides on the first run, then the LANGUE / LANGUAGE line.
 By default, no more flickering sprites, and the FM sound of the Japanese consoles in the games that have one.
-Optional: filters (xBR, TV, LCD screen), hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
+Optional: filters (xBR, flat or curved TV, LCD screen), dithering melted into real transparency, hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
 frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
 "Sync to the screen" follows the rate of the screen, for even scrolling: 60, 120, 180 or 240 Hz screens,
 and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace.
+With a graphics card, the card computes the filters, and the TV gains a glow and a mask; without one, the TV stays flat and simpler.
+"Settings for this game only", in the menu of a game, keeps picture, console, keys and gamepad for that game alone.
 FM sound, frame rate and console change the next time the game starts.
 
 ## Covers
