@@ -17,10 +17,12 @@ macro_rules! wide { ($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $
 } }
 pub(crate) use wide;
 
-pub fn names() -> [&'static str; 4] { [tr("PIXELS NETS", "SHARP PIXELS"), tr("LISSE (XBR)", "SMOOTH (XBR)"), tr("TELE CATHODIQUE", "CRT TELEVISION"), tr("ECRAN LCD", "LCD SCREEN")] }
-const SMOOTH: u8 = 1;
-const TUBE: u8 = 2;
-const GRID: u8 = 3;
+pub fn names() -> [&'static str; 5] { [tr("PIXELS NETS", "SHARP PIXELS"), tr("LISSE (XBR)", "SMOOTH (XBR)"), tr("TELE CATHODIQUE", "CRT TELEVISION"), tr("ECRAN LCD", "LCD SCREEN"), tr("TELE BOMBEE", "CURVED TELEVISION")] }
+pub const SMOOTH: u8 = 1;
+pub const TUBE: u8 = 2;
+pub const GRID: u8 = 3;
+/// On a graphics card only; otherwise the flat one.
+pub const CURVED: u8 = 4;
 
 /// A picture whose lines may hold more dots than their width: line `y` starts at `y * stride`, `scale` gives its dots
 /// for each column and its rows, `sub` apart.
@@ -77,6 +79,8 @@ pub fn share(out: &mut [u32], size: usize, f: impl Fn(usize, &mut [u32]) + Sync)
 const PAD: usize = 2;
 #[derive(Default)]
 pub struct Filter {
+    /// Dots laid one in two become the colour they stand for.
+    pub mist: bool,
     /// One dot for each column, with two more on each side; then whether each line changed.
     from: Vec<u32>, new: Vec<u32>, changed: Vec<bool>, scale: Vec<(u8, u8)>,
     /// The picture before it is fitted to the window, then after, and what they were made for.
@@ -86,10 +90,19 @@ pub struct Filter {
 impl Filter {
     /// Something was drawn over the last picture: the next one is made whole.
     pub fn again(&mut self) { self.made = [0; 6]; }
+    /// The picture alone for the graphics card, one dot for each column. None if some lines are finer.
+    pub fn plain(&mut self, s: &Source) -> Option<&[u32]> {
+        if s.scale[..s.h].iter().any(|&a| a != (1, 1)) { return None; }
+        self.new.clear();
+        for y in 0..s.h { self.new.extend_from_slice(s.row(y, 0)); }
+        if self.mist { melt(&mut self.new, s.w, 0); }
+        Some(&self.new)
+    }
     /// The picture at the size of the window, `to`, or as large as 1440 lines: its width, height, and dots.
     pub fn apply(&mut self, kind: u8, s: &Source, to: (usize, usize)) -> (usize, usize, &mut [u32]) {
         let (tw, th) = if to.1 > 1440 { (to.0 * 1440 / to.1, 1440) } else { (to.0.max(1), to.1.max(1)) };
         // Too small for lines to be seen.
+        let kind = if kind == CURVED { TUBE } else { kind };
         let kind = if kind == TUBE && th < 2 * s.h || kind == GRID && th < 3 * s.h { 0 } else { kind };
         let fine = |y: usize| s.scale[y] != (1, 1);
         let k = if kind == SMOOTH { 4 } else { (0..s.h).map(|y| s.scale[y].0.max(s.scale[y].1)).max().unwrap_or(1) as usize };
@@ -102,6 +115,7 @@ impl Filter {
             if a == 1 { self.new.extend_from_slice(row); } else { self.new.extend(row.iter().step_by(a)); }
             self.new.extend([row[row.len() - 1]; PAD]);
         }
+        if self.mist { melt(&mut self.new, wide, PAD); }
         let made = [kind as usize, s.w, s.h, k, tw, th];
         // shortcut: the grid is laid over whole pictures, to be laid line by line if it ever costs too much.
         let all = self.made != made || kind == GRID;
@@ -119,7 +133,7 @@ impl Filter {
                 if kind == SMOOTH && !fine(y) { smooth(&from[y * wide..(y + 2 * PAD + 1) * wide], wide, out); continue; }
                 let (a, b) = (s.scale[y].0 as usize, s.scale[y].1 as usize);
                 for (r, line) in out.chunks_exact_mut(s.w * k).enumerate() {
-                    let row = s.row(y, r * b / k);
+                    let row = if fine(y) { s.row(y, r * b / k) } else { &from[(y + PAD) * wide + PAD..][..s.w] };
                     if a == k { line.copy_from_slice(row); } else { for (o, &c) in line.chunks_exact_mut(k / a).zip(row) { o.fill(c); } }
                 }
             });
@@ -127,6 +141,32 @@ impl Filter {
             if kind == GRID { grid(&mut self.out, (tw, th), (s.w, s.h)); }
         }
         (tw, th, &mut self.out)
+    }
+}
+
+/// Games draw what lets the light through with dots or columns laid one in two: a television melted them.
+/// Eight in a row at least, on two lines or more: letters and drawings are left alone.
+/// `pad`: how many times the dots of the sides are repeated.
+fn melt(dots: &mut [u32], wide: usize, pad: usize) {
+    let turns: Vec<bool> = dots.chunks_exact(wide).flat_map(|l| (0..wide).map(|x| x > pad && x + 1 + pad < wide && l[x - 1] == l[x + 1] && l[x] != l[x - 1])).collect();
+    let was = dots.to_vec();
+    // The end of a row may be one dot further on the next one.
+    let rows = turns.len() / wide;
+    let near = |y: usize, x: usize| [y.wrapping_sub(1), y + 1].iter().filter(|&&y| y < rows).any(|&y| turns[y * wide..][x.max(1) - 1..(x + 2).min(wide)].contains(&true));
+    for (y, (row, l)) in dots.chunks_exact_mut(wide).zip(was.chunks_exact(wide)).enumerate() {
+        let t = &turns[y * wide..][..wide];
+        let mut x = 0;
+        while x < wide {
+            let n = t[x..].iter().take_while(|&&b| b).count();
+            if n < 6 { x += n + 1; continue; }
+            let end = x + n;
+            for i in x..end { if near(y, i) { row[i] = blend(l[i], l[i + 1], 128); } }
+            // The first and the last of the row, unless they are part of what is beside.
+            if (x == pad + 1 || l[x - 2] != l[x - 1]) && near(y, x) { row[x - 1] = blend(l[x - 1], l[x], 128); }
+            if (end + 1 + pad == wide || l[end + 1] != l[end]) && near(y, end - 1) { row[end] = blend(l[end], l[end - 1], 128); }
+            x = end + 1;
+        }
+        for k in 0..pad { (row[k], row[wide - 1 - k]) = (row[pad], row[wide - 1 - pad]); }
     }
 }
 
@@ -278,4 +318,19 @@ fn filters_keep_the_picture() {
     }
     let s = Source { dots: &dots, stride: w * 16, sub: w * 4, left: 0, w, h, scale: &scale };
     assert_eq!((s.small(0, 99, 100, 100), s.small(99, 0, 100, 100)), (0xF8F8F8, 0));
+}
+
+#[test]
+fn mist_melts_and_letters_stay() {
+    let (w, a, b) = (24, 0x0000FF, 0x00FF00);
+    let mut d = vec![0x111111; w * 8];
+    // Chequered from line 2 to 5, a lone row on line 7, three columns of a letter.
+    for y in 2..6 { for x in 4..14 { d[y * w + x] = if (x + y) % 2 == 0 { a } else { b }; } for x in [17, 19, 21] { d[y * w + x] = a; } }
+    for x in 4..14 { d[7 * w + x] = if x % 2 == 0 { a } else { b }; }
+    let was = d.clone();
+    melt(&mut d, w, 0);
+    for y in 0..8 { for x in 0..w {
+        let (now, before) = (d[y * w + x], was[y * w + x]);
+        if (2..6).contains(&y) && (4..14).contains(&x) { assert!(matches!(now, 0x007F7F | 0x007F80 | 0x00807F), "{x} {y} {now:06X}"); } else { assert_eq!(now, before, "{x} {y}"); }
+    } }
 }

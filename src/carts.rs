@@ -14,6 +14,8 @@ pub enum Plug { Pads, Gun, Paddle, Ball }
 
 /// By sum (CRC-32) of the whole file. The list follows the compatibility notes of Genesis Plus GX and SMS Power.
 const CHIPS: &[(Chip, &[u32])] = &[
+    // Data Storm: 32 KB, and yet it reads its drawings through a page.
+    (Chip::Sega, &[0xFF67359B]),
     (Chip::Codemasters, &[0x29822980, 0x8813514B, 0xB9664AE1, 0xA577CE46, 0xEA5C3A6F]),
     (Chip::Korea16, &[0x89B79E77, 0x929222C4, 0x18FB98A3, 0x97D03541]),
     (Chip::Korea16b, &[0x76C5BDFB, 0x01A2D595, 0x9FA727A0, 0xFB481971]),
@@ -49,6 +51,9 @@ const EUROPE: &[u32] = &[0x29822980, 0x8813514B, 0xB9664AE1, 0xA577CE46, 0x72420
 /// Games that find the FM chip and then crash or stay silent, their code for it being unfinished or damaged: found by playing all of them.
 const NO_FM: &[u32] = &[0x3727D8B2, 0x4E3EBB55, 0xD260006A, 0x32F4B791, 0xD40D03C7, 0xA471F450, 0xFBB0A92A, 0x4F530CB2, 0x80EB1FFF, 0xA1D6D963, 0x3D55759B, 0x5359762D, 0xA0CF8B15, 0xBBA74147];
 
+/// Gekioko PunPun Maru v1.0: only starts where no program of the console ran before, whatever its name says. After one, the interrupt already on never lets it go on.
+const BARE: &[u32] = &[0x78BBB2EC];
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Kind { pub chip: Chip, pub plug: Plug, pub fm: bool, pub glasses: bool, pub pal: bool, pub japan: bool, pub bios: bool, pub gun: i32 }
 
@@ -74,7 +79,7 @@ pub fn kind(rom: &[u8], name: &str) -> Kind {
     let header = [0x7FF0, 0x3FF0, 0x1FF0].iter().find(|&&a| rom.get(a..a + 8) == Some(b"TMR SEGA")).map(|a| rom[a + 15] >> 4);
     let place = |p: &str| name.contains(&format!("({p}")) || name.contains(&format!(", {p}"));
     let known = ["Japan", "Korea", "Taiwan", "USA", "Europe", "World", "Brazil", "Australia"].iter().any(|p| place(p));
-    let japan = if known { (place("Japan") || place("Korea") || place("Taiwan")) && !["USA", "Europe", "World"].iter().any(|p| place(p)) } else { header == Some(3) };
+    let japan = if known { (place("Japan") || place("Korea") || place("Taiwan")) && !["USA", "Europe", "World"].iter().any(|p| place(p)) } else { header == Some(3) } || find(BARE);
     Kind {
         chip, japan, fm: !find(NO_FM),
         plug: PLUGS.iter().find(|p| find(p.1)).map_or(Plug::Pads, |p| p.0),

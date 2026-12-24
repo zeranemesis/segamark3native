@@ -8,7 +8,7 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.3.1-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.4.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -19,6 +19,8 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
   Tab : accéléré. Retour arrière : remonter le temps.
 - Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
+  Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent dans RÉGLAGES, MANETTES.
+- Une partie de plus de dix secondes est gardée quand on la quitte : dans le lanceur, REPRENDRE LA PARTIE y revient.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
 
 ## Mods
@@ -29,9 +31,9 @@ Dans le lanceur, choisir un jeu puis MODS. Un mod peut venir :
   et la taille de chaque fichier avant de l'installer. Seuls les fichiers que l'antivirus du site a déclarés sains sont proposés ;
 - d'ailleurs : poser `Jeu.ips` ou `Jeu - Nom.bps` à côté du jeu, ou n'importe quel nom dans `%APPDATA%\segamark3native\mods\Jeu.sms`.
 
-Patchs IPS, BPS et UPS, ou jeu `.sms` complet, seuls ou dans une archive zip, 7z ou rar. Tout est appliqué en mémoire :
+Patchs IPS, BPS, UPS et xdelta, ou jeu `.sms` complet, seuls ou dans une archive zip, 7z ou rar. Tout est appliqué en mémoire :
 le jeu d'origine n'est jamais modifié, et chaque mod a ses propres sauvegardes et états.
-Un BPS ou un UPS refuse un jeu d'une autre version ; un IPS ne peut pas le savoir. Non géré : xdelta.
+Un BPS, un UPS ou un xdelta refuse un jeu d'une autre version ; un IPS ne peut pas le savoir. Non gérés : les xdelta compressés en DJW ou FGK, deux options rares.
 
 ### Espace disque
 
@@ -61,8 +63,12 @@ Un code trouvé pour la Game Gear, ou pour une autre version du jeu, ne fait en 
 
 En français ou en anglais : la langue de Windows choisit au premier lancement, puis la ligne LANGUE / LANGUAGE.
 Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
-Au choix : filtres (xBR, télé, écran LCD), bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
+Au choix : filtres (xBR, télé plate ou bombée, écran LCD), trames fondues en vraies transparences, bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
+« Image calée sur l'écran » règle la cadence sur celle de l'écran, pour des défilements réguliers : écrans de 60, 120, 180 ou 240 Hz,
+et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme.
+Avec une carte graphique, c'est elle qui calcule les filtres, et la télé gagne un halo et un masque ; sans elle, la télé reste plate et plus simple.
+« Réglages propres à ce jeu », dans le menu d'un jeu, garde pour lui seul l'image, la console, les touches et la manette.
 Le son FM, la cadence et la console changent au prochain départ du jeu.
 
 ## Jaquettes
@@ -77,11 +83,16 @@ le jeton reçu est gardé en clair dans les réglages, et « SE DECONNECTER » l
 Mode « softcore » seulement. Un succès gagné sans réseau est gardé et envoyé plus tard.
 Le site ne connaît pas ce programme : il peut refuser les succès tant qu'il ne l'a pas accepté.
 
+## Si le programme plante
+
+Il écrit `%APPDATA%\segamark3native\plantage.txt` : version, nom du jeu et endroit de l'erreur. Le lanceur le signale au démarrage suivant.
+Ce fichier n'est envoyé à personne ; tu peux le joindre à une [demande sur GitHub](https://github.com/zeranemesis/segamark3native/issues).
+
 ## État
 
 Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au bout.
 
-- Quelques programmes de test et démos restent figés ou vides ; le prototype v1.0 de Gekioko PunPun Maru reste noir.
+- Quelques programmes de test et démos restent figés ou vides.
 - Certains jeux n'ont fait aucun son au démarrage, sans qu'on ait vérifié un par un si c'est normal.
 - Manettes, visée à la souris et connexion à RetroAchievements encore peu essayées.
 
@@ -98,7 +109,9 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
 | `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
-| `mods.rs` | patchs, GameBanana et espace disque |
+| `mods.rs`, `xdelta.rs` | patchs, GameBanana et espace disque |
+| `screen.rs`, `filter.hlsl` | image par Direct3D, calée sur l'écran ; filtres de la carte graphique |
+| `crash.rs` | rapport de plantage |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
 | `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |
 
@@ -110,14 +123,16 @@ et ceux qui n'ont pas pu être trouvés le sont à leur première exécution.
     cargo build --release
     cargo test --release
     target\release\segamark3native.exe --bench jeu.sms 600 image.bmp
+    target\release\segamark3native.exe --window jeu.sms 900
     python tests/collection.py "../Master System" sortie
 
-La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
+`--window` joue le jeu à l'écran et mesure la régularité des images. La dernière commande joue tous les jeux d'un dossier et écrit `sortie/report.txt`.
+Sans jeu sous la main, `python tests/demo.py demo.sms` fabrique un petit programme d'essai. GitHub refait ces essais à chaque envoi.
 
 Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classements et mode « hardcore » de RetroAchievements.
 
 ## Licences
 
-Le son FM suit emu2413 et les règles des succès suivent rcheevos : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
+Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.

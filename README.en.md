@@ -8,7 +8,7 @@ Your Master System and Mark III games recompiled to native x86-64 code for Windo
 
 ## Getting started
 
-Download `segamark3native-0.3.1-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
+Download `segamark3native-0.4.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
 64-bit Windows is required. The program is not signed: Windows or an antivirus may ask for confirmation, or block it.
 
 - Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.
@@ -19,6 +19,8 @@ Download `segamark3native-0.3.1-windows-x64.zip` from the [Releases](https://git
   Tab: fast forward. Backspace: rewind.
 - Everything opens in full screen. F11, Alt+Enter or the FULL SCREEN setting switch to a window; a game always starts in full screen.
 - Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
+  The buttons of each player, automatic fire and the stick dead zone are chosen in SETTINGS, GAMEPADS.
+- A game played for more than ten seconds is kept when you leave it: in the launcher, RESUME THE GAME goes back to it.
 - A `.sav` or `.srm` save next to the game is picked up the first time; it is never modified.
 
 ## Mods
@@ -29,9 +31,9 @@ In the launcher, choose a game, then MODS. A mod can come:
   and the size of each file before installing it. Only files that the site's antivirus reported clean are offered;
 - from elsewhere: put `Game.ips` or `Game - Name.bps` next to the game, or any name in `%APPDATA%\segamark3native\mods\Game.sms`.
 
-IPS, BPS and UPS patches, or a whole `.sms` game, alone or in a zip, 7z or rar archive. Everything is applied in memory:
+IPS, BPS, UPS and xdelta patches, or a whole `.sms` game, alone or in a zip, 7z or rar archive. Everything is applied in memory:
 the original game is never modified, and each mod has its own saves and states.
-A BPS or a UPS refuses a different version of the game; an IPS cannot tell. Not supported: xdelta.
+A BPS, a UPS or an xdelta refuses a different version of the game; an IPS cannot tell. Not supported: xdelta packed with DJW or FGK, two rare options.
 
 ### Disk space
 
@@ -61,8 +63,12 @@ A code found for the Game Gear, or for another version of the game, usually does
 
 In French or English: the language of Windows decides on the first run, then the LANGUE / LANGUAGE line.
 By default, no more flickering sprites, and the FM sound of the Japanese consoles in the games that have one.
-Optional: filters (xBR, TV, LCD screen), hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
+Optional: filters (xBR, flat or curved TV, LCD screen), dithering melted into real transparency, hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
 frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
+"Sync to the screen" follows the rate of the screen, for even scrolling: 60, 120, 180 or 240 Hz screens,
+and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace.
+With a graphics card, the card computes the filters, and the TV gains a glow and a mask; without one, the TV stays flat and simpler.
+"Settings for this game only", in the menu of a game, keeps picture, console, keys and gamepad for that game alone.
 FM sound, frame rate and console change the next time the game starts.
 
 ## Covers
@@ -77,11 +83,16 @@ the token received is kept as plain text in the settings, and LOG OUT erases it.
 "Softcore" mode only. An achievement earned offline is kept and sent later.
 The site does not know this program: it may refuse achievements until it has accepted it.
 
+## If the program crashes
+
+It writes `%APPDATA%\segamark3native\plantage.txt`: version, name of the game and place of the error. The launcher says so on the next start.
+This file is sent to nobody; you can attach it to an [issue on GitHub](https://github.com/zeranemesis/segamark3native/issues).
+
 ## Status
 
 Young version: every game has been started, none has been played to the end.
 
-- A few test programs and demos stay frozen or empty; the v1.0 prototype of Gekioko PunPun Maru stays black.
+- A few test programs and demos stay frozen or empty.
 - Some games made no sound when starting, and we have not checked one by one whether that is normal.
 - Gamepads, aiming with the mouse and signing in to RetroAchievements have been tried little so far.
 
@@ -92,13 +103,15 @@ Not supported: Game Gear and SG-1000 games, Graphic Board, online play, RetroAch
     cargo build --release
     cargo test --release
     target\release\segamark3native.exe --bench game.sms 600 picture.bmp
+    target\release\segamark3native.exe --window game.sms 900
     python tests/collection.py "../Master System" output
 
+`--window` plays the game on the screen and measures how regular the frames are. Without a game at hand, `python tests/demo.py demo.sms` makes a small test program.
 The last command plays every game of a folder and writes `output/report.txt`. No instruction of a game is interpreted: its blocks are looked for and translated when it loads,
 and those that could not be found are translated the first time they run. The role of each source file is listed in the [French README](README.md#comment).
 
 ## Licences
 
-The FM sound follows emu2413 and the achievement rules follow rcheevos: their licences are in [LICENCES.txt](LICENCES.txt).
+The FM sound follows emu2413, the achievement rules follow rcheevos and the smooth filter follows xBR, by Hyllian: their licences are in [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System and Mark III are trademarks of Sega. segamark3native is neither affiliated with nor endorsed by Sega.
