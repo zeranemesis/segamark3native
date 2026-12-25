@@ -21,7 +21,7 @@ fn main() {
         ["--bench", rom, n, out] => bench::run(rom, n.parse().unwrap_or(3600), Some(out)),
         ["--many"] => bench::many(),
         ["--list", dir] => bench::list(dir),
-        ["--window", rom, n, ref more @ ..] => win::measure(std::path::Path::new(rom), n.parse().unwrap_or(600), more.first().and_then(|f| f.parse().ok()).unwrap_or(0), more.contains(&"sync"), more.contains(&"card")),
+        ["--window", rom, n, ref more @ ..] => win::measure(std::path::Path::new(rom), n.parse().unwrap_or(600), more.first().and_then(|f| f.parse().ok()).unwrap_or(0), more.contains(&"sync"), more.contains(&"card"), more.contains(&"tot")),
         ["--check"] => bench::check(),
         [path, ..] => win::direct(std::path::Path::new(path)),
         [] => win::launcher(None),

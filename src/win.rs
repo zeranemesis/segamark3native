@@ -810,19 +810,20 @@ fn start(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// --window <game> <pictures> [filter] [sync] [card]: as it is played, on the screen; then how regular the pictures were. `fake`: at the rate of the screen, to try the synchronisation anywhere; `force`: the filters of the graphics card without one.
-pub fn measure(path: &Path, n: u32, filter: u8, fake: bool, force: bool) {
+/// --window <game> <pictures> [filter] [sync] [card] [tot]: as it is played, on the screen; then how regular the pictures were. `fake`: at the rate of the screen, to try the synchronisation anywhere; `force`: the filters of the graphics card without one.
+pub fn measure(path: &Path, n: u32, filter: u8, fake: bool, force: bool, early: bool) {
     let e = Entry { name: path.file_stem().unwrap_or_default().to_string_lossy().into(), kind: 0, place: Place::File(path.into()), patch: None };
     let (mut cfg, mut c) = (read_config(), match e.open() { Ok(c) => c, Err(why) => return println!("REFUSE {why}") });
     unsafe {
         let mut w = Window::open(&e.name, true);
         (w.test, w.fake, w.force, cfg.filter) = (Some((n, vec![])), fake, force, filter.min(crate::filter::names().len() as u8 - 1));
+        w.late.off = early;
         play(&mut w, &mut cfg, &mut c, &e, false, false);
         // The first second starts everything.
         let all: Vec<f64> = w.test.take().map_or(vec![], |t| t.1).windows(2).skip(60).map(|t| (t[1] - t[0]).as_secs_f64() * 1000.0).collect();
         let (own, mean) = (period(&c).as_secs_f64() * 1000.0, all.iter().sum::<f64>() / all.len().max(1) as f64);
         let off = |by: f64| all.iter().filter(|t| (*t - mean).abs() > by).count();
-        println!("image={} ecran={} par_image={} jeu={own:.2} moyenne={mean:.2} pire={:.2} ecarts_1ms={} ecarts_5ms={} sur={} son={} avance_son={:.1} touches_ecran={:.1}", match &w.screen { Some(s) if s.graphics => "direct3d", Some(_) => "direct3d_processeur", None => "gdi" }, w.rate, w.every, all.iter().fold(0.0, |a, &b| b.max(a)), off(1.0), off(5.0), all.len(), match (&w.sound.short, &w.sound.wave) { (Some(_), _) => "court", (_, Some(_)) => "ancien", _ => "aucun" }, w.sound.ahead(), w.late.sum.0 * 1000.0 / w.late.sum.1.max(1) as f64);
+        println!("image={} ecran={} par_image={} jeu={own:.2} moyenne={mean:.2} pire={:.2} ecarts_1ms={} ecarts_5ms={} sur={} son={} avance_son={:.1} {}", match &w.screen { Some(s) if s.graphics => "direct3d", Some(_) => "direct3d_processeur", None => "gdi" }, w.rate, w.every, all.iter().fold(0.0, |a, &b| b.max(a)), off(1.0), off(5.0), all.len(), match (&w.sound.short, &w.sound.wave) { (Some(_), _) => "court", (_, Some(_)) => "ancien", _ => "aucun" }, w.sound.ahead(), w.late);
         DestroyWindow(w.hwnd);
     }
 }

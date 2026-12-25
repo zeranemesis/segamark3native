@@ -30,6 +30,8 @@ jobs:
           if (-not $p.WaitForExit(60000)) { $p.Kill(); throw 'bloque' }
           Get-Content shots/fenetre.txt
           if (-not (Select-String -Quiet '^image=' shots/fenetre.txt)) { throw 'pas de mesure' }
+      - name: Régularité, et touches lues tard ou tôt
+        run: for f in '0 sync' '0 sync tot'; do target/release/segamark3native.exe --window ../demo.sms 600 $f | tee f.txt; grep -q '^image=' f.txt; done
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: essais, path: "shots\ndist/*.zip" }
