@@ -69,7 +69,7 @@ By default, no more flickering sprites, and the FM sound of the Japanese console
 Optional: filters (xBR, flat or curved TV, LCD screen), dithering melted into real transparency, hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
 frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
 "Sync to the screen" follows the rate of the screen, for even scrolling: 60, 120, 180 or 240 Hz screens,
-and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace.
+and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace. When the screen does, the buttons are read at the last moment before each picture.
 With a graphics card, the card computes the filters, and the TV gains a glow and a mask; without one, the TV stays flat and simpler.
 "Settings for this game only", in the menu of a game, keeps picture, console, keys and gamepad for that game alone.
 FM sound, frame rate and console change the next time the game starts.

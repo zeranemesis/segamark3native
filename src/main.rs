@@ -1,7 +1,7 @@
 //! segamark3native: Master System games turned into native code in memory, then run. No emulated processor, nothing of a game on the disk.
 #![windows_subsystem = "windows"]
 #![allow(function_casts_as_integer)]
-mod art; mod asm; mod bench; mod carts; mod cheats; mod console; mod crash; mod filter; mod fm; mod image; mod jit; mod lang; mod mods; mod net; mod psg; mod ra; mod screen; mod sms; mod ui; mod vdp; mod win; mod xdelta; mod z80; mod zip;
+mod art; mod asm; mod audio; mod bench; mod carts; mod cheats; mod console; mod crash; mod filter; mod fm; mod image; mod jit; mod lang; mod late; mod mods; mod net; mod psg; mod ra; mod screen; mod sms; mod ui; mod vdp; mod win; mod xdelta; mod z80; mod zip;
 #[cfg(test)] mod check;
 
 /// Windows would run a program it finds unimportant on its slowest cores, or stretch its waits.
@@ -21,7 +21,7 @@ fn main() {
         ["--bench", rom, n, out] => bench::run(rom, n.parse().unwrap_or(3600), Some(out)),
         ["--many"] => bench::many(),
         ["--list", dir] => bench::list(dir),
-        ["--window", rom, n, ref more @ ..] => win::measure(std::path::Path::new(rom), n.parse().unwrap_or(600), more.first().and_then(|f| f.parse().ok()).unwrap_or(0), more.contains(&"sync"), more.contains(&"card")),
+        ["--window", rom, n, ref more @ ..] => win::measure(std::path::Path::new(rom), n.parse().unwrap_or(600), more.first().and_then(|f| f.parse().ok()).unwrap_or(0), more.contains(&"sync"), more.contains(&"card"), more.contains(&"tot")),
         ["--check"] => bench::check(),
         [path, ..] => win::direct(std::path::Path::new(path)),
         [] => win::launcher(None),
