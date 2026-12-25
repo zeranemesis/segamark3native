@@ -1,6 +1,6 @@
 //! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
 use crate::lang::{tr, trf};
-use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, screen, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
+use crate::{art::Art, audio::Short, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, late::Late, mods, net::{self, Ra}, screen, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
 const RATE: u32 = 48000;
@@ -79,14 +79,14 @@ struct WaveFormat { tag: u16, channels: u16, rate: u32, bytes: u32, align: u16, 
 struct WaveHdr { data: *const [i16; 2], len: u32, recorded: u32, user: usize, flags: u32, loops: u32, next: Ptr, reserved: usize }
 
 const BUFFERS: usize = 8;
-/// Sound queue; stays silent when the PC has no output.
-struct Sound { out: Ptr, hdr: Box<[WaveHdr; BUFFERS]>, pcm: Box<[[[i16; 2]; ROOM]; BUFFERS]>, turn: usize }
+/// The older way: a queue of buffers; stays silent when the PC has no output.
+struct Wave { out: Ptr, hdr: Box<[WaveHdr; BUFFERS]>, pcm: Box<[[[i16; 2]; ROOM]; BUFFERS]>, turn: usize }
 
-impl Sound {
-    unsafe fn open() -> Sound {
+impl Wave {
+    unsafe fn open() -> Wave {
         let pcm = Box::new([[[0; 2]; ROOM]; BUFFERS]);
         let hdr = Box::new(std::array::from_fn(|i| WaveHdr { data: pcm[i].as_ptr(), len: (ROOM * 4) as u32, recorded: 0, user: 0, flags: 0, loops: 0, next: null(), reserved: 0 }));
-        let mut s = Sound { out: null(), hdr, pcm, turn: 0 };
+        let mut s = Wave { out: null(), hdr, pcm, turn: 0 };
         let f = WaveFormat { tag: 1, channels: 2, rate: RATE, bytes: RATE * 4, align: 4, bits: 16, extra: 0 };
         if waveOutOpen(&mut s.out, u32::MAX, &f, 0, 0, 0) != 0 { s.out = null(); return s; }
         for h in s.hdr.iter_mut() { waveOutPrepareHeader(s.out, h, size_of::<WaveHdr>() as u32); }
@@ -110,7 +110,30 @@ impl Sound {
 }
 
 /// The driver must let go of the buffers before they are freed.
-impl Drop for Sound { fn drop(&mut self) { if !self.out.is_null() { unsafe { waveOutReset(self.out); waveOutClose(self.out); } } } }
+impl Drop for Wave { fn drop(&mut self) { if !self.out.is_null() { unsafe { waveOutReset(self.out); waveOutClose(self.out); } } } }
+
+/// With little delay, if Windows can; tried again now and then once it failed.
+struct Sound { short: Option<Short>, wave: Option<Wave>, again: u32 }
+impl Sound {
+    unsafe fn play(&mut self, pcm: &[[i16; 2]], volume: u8) {
+        if pcm.is_empty() { return; }
+        if self.short.is_none() && self.again == 0 { self.short = Short::open(RATE); self.again = 600; }
+        self.again = self.again.saturating_sub(1);
+        if let Some(s) = &mut self.short {
+            self.wave = None;
+            if s.play(pcm, volume) { return; }
+            (self.short, self.again) = (None, 0);
+            return;
+        }
+        self.wave.get_or_insert_with(|| Wave::open()).play(pcm, volume);
+    }
+    fn rest(&mut self) { if let Some(s) = &mut self.short { s.rest(); } }
+    /// From -1, nearly nothing waits, to 1, too much does.
+    unsafe fn ahead(&self) -> f64 {
+        if let Some(s) = &self.short { return s.ahead(); }
+        match self.wave.as_ref().map_or(0, |w| w.queued()) { 0 | 3 | 4 => 0.0, 1 | 2 => -1.0, _ => 1.0 }
+    }
+}
 
 #[repr(C)]
 #[derive(Default)]
@@ -272,8 +295,8 @@ fn period(c: &Console) -> Duration { Duration::from_secs_f64([262.0, 313.0][c.pa
 struct Mixer { step: f32, left: f32, sum: [f32; 2], out: Vec<[i16; 2]> }
 impl Mixer {
     fn step(pal: bool) -> f32 { CLOCK[pal as usize] as f32 / 72.0 / RATE as f32 }
-    /// The same when pictures of `own` seconds last `real`: the sound fills just that, a hair more or less as `queue` asks.
-    fn paced(pal: bool, own: f64, real: f64, queue: usize) -> f32 { Self::step(pal) * (own / real) as f32 * match queue { 0..=2 => 0.998, 3..=4 => 1.0, _ => 1.002 } }
+    /// The same when pictures of `own` seconds last `real`: the sound fills just that, a hair more or less as `Sound::ahead` asks.
+    fn paced(pal: bool, own: f64, real: f64, ahead: f64) -> f32 { Self::step(pal) * (own / real * (1.0 + 0.002 * ahead)) as f32 }
     fn new() -> Mixer { let step = Self::step(false); Mixer { step, left: step, sum: [0.0; 2], out: Vec::with_capacity(ROOM) } }
     fn run(&mut self, pcm: &[[i16; 2]]) {
         self.out.clear();
@@ -295,7 +318,7 @@ struct Window { hwnd: Ptr, dib: Dib,
     /// Without Direct3D, none: the old way of Windows. When to try again after the graphics card went away.
     screen: Option<screen::Screen>, again: Option<Instant>,
     /// Time between two pictures; how many times the screen shows each, 0 when a timer decides; and until when it must.
-    period: Duration, every: u32, pace: screen::Pace, free: Option<Instant>, sync: bool,
+    period: Duration, every: u32, pace: screen::Pace, free: Option<Instant>, sync: bool, /** When the buttons are read. */ late: Late,
     filter: Filter, kind: u8, sound: Sound, mixer: Mixer, /** Small sounds of the program, over the game. */ voice: Vec<[i16; 2]>,
     pad: Pad, due: Instant, full: bool, place: [i32; 4], /** Pictures shown, and those a second of the screen. */ beat: u32, rate: u32, input: Input, held: u16, held_raw: u16, repeat: u32, pads: ui::PadKeys, keys: ui::Keys,
     /// Message shown over the picture, and for how many more.
@@ -337,7 +360,7 @@ impl Window {
         let place = if full { fill(hwnd) } else { [0; 4] };
         ShowWindow(hwnd, 5);
         let (screen, pace) = (screen::Screen::open(hwnd), screen::Pace::new(TICK.as_secs_f64()));
-        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![], cursor: [0; 2] }
+        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, late: Late::new(), filter: Filter::default(), kind: 0, sound: Sound { short: None, wave: None, again: 0 }, mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![], cursor: [0; 2] }
     }
 
     /// Reads messages into `input`; false once the window is closed.
@@ -527,6 +550,7 @@ impl Window {
             }
             ReleaseDC(self.hwnd, dc);
         }
+        self.late.made(Instant::now());
         if over { self.filter.again(); }
         self.back = back;
     }
@@ -541,12 +565,14 @@ impl Window {
         self.sound.play(&self.mixer.out, volume);
     }
     /// The game is stopped: only the small sounds.
-    unsafe fn hush(&mut self, volume: u8) { if !self.voice.is_empty() { self.hear(&[[0; 2]; 829], volume); } }
+    unsafe fn hush(&mut self, volume: u8) { self.sound.rest(); if !self.voice.is_empty() { self.hear(&[[0; 2]; 829], volume); } }
     /// Until the next picture: when the screen is ready for it, or `period` after the last one.
     fn wait(&mut self, period: Duration) {
         if self.every > 0 {
             if let Some(s) = &self.screen { unsafe { s.wait(); } }
-            self.due = Instant::now();
+            let now = Instant::now();
+            self.late.came((now - self.due).as_secs_f64() / self.period.as_secs_f64(), self.every);
+            self.due = now;
             // Not held back: a timer for a while.
             if !self.pace.beat(self.period.as_secs_f64()) { (self.free, self.pace) = (Some(self.due + Duration::from_secs(2)), screen::Pace::new(TICK.as_secs_f64())); }
             return;
@@ -556,6 +582,12 @@ impl Window {
             Some(d) => std::thread::sleep(d),
             None => self.due = Instant::now(),
         }
+    }
+    /// Then until the last moment to read the buttons, if the screen sets the pace: see `Late`.
+    fn linger(&mut self) {
+        let held = self.every > 0 && self.free.is_none() && self.screen.as_ref().is_some_and(|s| s.tells());
+        if held { std::thread::sleep((self.due + self.late.rest(self.period.as_secs_f64())).saturating_duration_since(Instant::now())); }
+        self.late.reads(held);
     }
 }
 /// The key at a place of the keyboard; beyond 0x100, those of the arrows.
@@ -721,9 +753,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             if w.ra.frame(c, cfg) { w.voice = ui::chime(true, RATE); write_config(cfg); }
             if count % Rewind::EVERY == 0 { past.push(c); }
         }
-        let queue = w.sound.queued();
         w.period = if w.fake && w.rate > 0 { Duration::from_secs_f64(1.0 / w.rate as f64) } else { period(c) };
-        if !fast && !back { w.mixer.step = if w.every > 0 { Mixer::paced(c.pal, w.period.as_secs_f64(), w.pace.real, queue) } else { Mixer::step(c.pal) }; w.hear(&c.pcm, cfg.volume); }
+        if !fast && !back { w.mixer.step = if w.every > 0 { Mixer::paced(c.pal, w.period.as_secs_f64(), w.pace.real, w.sound.ahead()) } else { Mixer::step(c.pal) }; w.hear(&c.pcm, cfg.volume); } else { w.sound.rest(); }
         // The game answers some pictures late: that much is played ahead, shown, then taken back.
         if ahead > 0 {
             c.put(&mut now);
@@ -732,9 +763,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         w.show(&c.source());
         if ahead > 0 { c.take(&now); }
         // The sound card has its own clock: follow it, so that its queue never runs dry nor overflows.
-        let queue = w.sound.queued();
-        let tick = w.period;
-        w.wait(if fast || queue == 0 { tick } else if queue > 4 { tick + tick / 200 } else if queue < 3 { tick - tick / 200 } else { tick });
+        w.wait(if fast { w.period } else { w.period.mul_f64(1.0 + 0.005 * w.sound.ahead().clamp(-1.0, 1.0)) });
+        if !fast { w.linger(); }
     };
     crash::playing(None);
     // Ten seconds at least: a glance at a game does not replace where it was left.
@@ -792,7 +822,7 @@ pub fn measure(path: &Path, n: u32, filter: u8, fake: bool, force: bool) {
         let all: Vec<f64> = w.test.take().map_or(vec![], |t| t.1).windows(2).skip(60).map(|t| (t[1] - t[0]).as_secs_f64() * 1000.0).collect();
         let (own, mean) = (period(&c).as_secs_f64() * 1000.0, all.iter().sum::<f64>() / all.len().max(1) as f64);
         let off = |by: f64| all.iter().filter(|t| (*t - mean).abs() > by).count();
-        println!("image={} ecran={} par_image={} jeu={own:.2} moyenne={mean:.2} pire={:.2} ecarts_1ms={} ecarts_5ms={} sur={} file_son={}", match &w.screen { Some(s) if s.graphics => "direct3d", Some(_) => "direct3d_processeur", None => "gdi" }, w.rate, w.every, all.iter().fold(0.0, |a, &b| b.max(a)), off(1.0), off(5.0), all.len(), w.sound.queued());
+        println!("image={} ecran={} par_image={} jeu={own:.2} moyenne={mean:.2} pire={:.2} ecarts_1ms={} ecarts_5ms={} sur={} son={} avance_son={:.1} touches_ecran={:.1}", match &w.screen { Some(s) if s.graphics => "direct3d", Some(_) => "direct3d_processeur", None => "gdi" }, w.rate, w.every, all.iter().fold(0.0, |a, &b| b.max(a)), off(1.0), off(5.0), all.len(), match (&w.sound.short, &w.sound.wave) { (Some(_), _) => "court", (_, Some(_)) => "ancien", _ => "aucun" }, w.sound.ahead(), w.late.sum.0 * 1000.0 / w.late.sum.1.max(1) as f64);
         DestroyWindow(w.hwnd);
     }
 }
