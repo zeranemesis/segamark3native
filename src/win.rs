@@ -1,6 +1,6 @@
 //! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
 use crate::lang::{tr, trf};
-use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, mods, net::{self, Ra}, screen, ui::{self, Choice, Config, Game, Input, Launcher, Order, Pause, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
+use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, menu::Clock, mods, net::{self, Ra}, screen, pause::{Choice, Pause}, ui::{self, Config, Game, Input, Launcher, Order, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
 const RATE: u32 = 48000;
@@ -175,8 +175,10 @@ const fn fit(cw: i32, ch: i32, (a, b): (i32, i32)) -> (i32, i32, i32, i32) {
     let (w, h) = if cw * b > ch * a { (ch * a / b, ch) } else { (cw, cw * b / a) };
     ((cw - w) / 2, (ch - h) / 2, w, h)
 }
-/// Shape of a picture: menus as they are; the dots of the console are a little wide on a television.
-fn shape(s: &Source) -> (i32, i32) { if s.w == ui::PW { (ui::W as i32, ui::H as i32) } else { (8 * s.w as i32, 7 * s.h as i32) } }
+/// Shape of a picture of the console: its dots are a little wide on a television.
+fn shape(s: &Source) -> (i32, i32) { (8 * s.w as i32, 7 * s.h as i32) }
+/// That of the menus.
+const MENUS: (i32, i32) = (16, 9);
 const _: () = {
     assert!(matches!(fit(1920, 1080, (2048, 7 * 192)), (137, 0, 1645, 1080)));
     assert!(matches!(fit(600, 1200, (16, 9)), (0, 431, 600, 337)));
@@ -486,17 +488,21 @@ impl Window {
         let mut rc = [0; 4];
         GetClientRect(self.hwnd, &mut rc);
         let (_, _, w, h) = fit(rc[2].max(1), rc[3].max(1), shape(s));
-        let to = (w.max(1) as usize, h.max(1) as usize);
+        self.through(s, (w.max(1) as usize, h.max(1) as usize))
+    }
+    /// The same at another size.
+    unsafe fn through(&mut self, s: &Source, to: (usize, usize)) -> (Vec<u32>, usize) {
         let mut dots = vec![];
         if self.paint(s, to) && self.screen.as_mut().is_some_and(|s| s.read(&mut dots)) { return (dots, to.0); }
         let (w, _, dots) = self.filter.apply(self.kind, s, to);
         (dots.to_vec(), w)
     }
-    unsafe fn show(&mut self, s: &Source) {
+    unsafe fn show(&mut self, s: &Source) { self.put(s, shape(s)); }
+    unsafe fn put(&mut self, s: &Source, shape: (i32, i32)) {
         let mut rc = [0; 4];
         GetClientRect(self.hwnd, &mut rc);
         let (cw, ch) = (rc[2], rc[3]);
-        let (x, y, w, h) = fit(cw, ch, shape(s));
+        let (x, y, w, h) = fit(cw, ch, shape);
         if w <= 0 || h <= 0 { return; }
         let to = (w as usize, h as usize);
         let over = self.note.1 > 0 || self.effect.is_some() || !self.ra.toasts.is_empty();
@@ -530,8 +536,19 @@ impl Window {
         if over { self.filter.again(); }
         self.back = back;
     }
-    /// Menus stay sharp, whatever the filter of the games.
-    unsafe fn menus(&mut self, s: &Screen) { (self.kind, self.period, self.filter.mist) = (0, TICK, false); self.show(&Source { dots: s, stride: ui::PW, sub: 0, left: 0, w: ui::PW, h: ui::PH, scale: &[(1, 1); ui::PH] }); }
+    /// The size at which the menu is drawn: that of its place in the window, or 1080 lines, stretched on larger ones.
+    unsafe fn room(&self) -> (usize, usize) {
+        let mut rc = [0; 4];
+        GetClientRect(self.hwnd, &mut rc);
+        let (_, _, w, h) = fit(rc[2].max(1), rc[3].max(1), MENUS);
+        if h > 1080 { (1920, 1080) } else { (w.max(1) as usize, h.max(1) as usize) }
+    }
+    /// Menus stay sharp, whatever the filter of the games: a picture `wide` dots wide.
+    unsafe fn menus(&mut self, dots: &[u32], wide: usize) {
+        (self.kind, self.period, self.filter.mist) = (0, TICK, false);
+        let h = dots.len() / wide;
+        self.put(&Source { dots, stride: wide, sub: 0, left: 0, w: wide, h, scale: &vec![(1, 1); h] }, MENUS);
+    }
 
     /// The sound of a picture, with the small sounds of the program over it.
     unsafe fn hear(&mut self, pcm: &[[i16; 2]], volume: u8) {
@@ -573,18 +590,8 @@ fn tune(c: &mut Console, cfg: &Config) {
 /// Games only look for these when they start.
 fn early(cfg: &Config) -> (bool, u8, u8) { (cfg.fm, cfg.rate, cfg.place) }
 
-/// The middle of the game three times larger, through the filter chosen, and its width.
-fn glimpse([alone, through]: &mut [Filter; 2], s: &Source, cfg: &Config) -> Option<(Vec<u32>, usize)> {
-    let (w, h) = (170.min(s.w), 128.min(s.h));
-    alone.mist = cfg.mist;
-    let dots = alone.plain(s)?;
-    let part: Vec<u32> = (0..h).flat_map(|y| &dots[(y + (s.h - h) / 2) * s.w + (s.w - w) / 2..][..w]).copied().collect();
-    let (wide, _, dots) = through.apply(cfg.filter, &Source { dots: &part, stride: w, sub: w, left: 0, w, h, scale: &[(1, 1); 128] }, (3 * w, 3 * h));
-    Some((dots.to_vec(), wide))
-}
-
 /// Plays until the user leaves; false if the window was closed.
-unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, from_launcher: bool, resume: bool) -> bool {
+unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, resume: bool) -> bool {
     let id = &e.id();
     // A mod does not start from the save of the game: its own may be beside it.
     let mut battery = Battery::open(c, save_path(id, "sav"), e.patch.as_deref().unwrap_or(e.file()));
@@ -632,9 +639,9 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
     if resume { load(w, c, latest(id, LEFT_THERE + 1).unwrap_or(slot)); }
     let mut before = early(cfg);
     let mut pause: Option<Pause> = None;
-    // For the picture beside the filters: the game alone, then through the filter.
-    let mut look: [Filter; 2] = Default::default();
-    let mut screen: Box<Screen> = vec![0; ui::PW * ui::PH].into_boxed_slice().try_into().unwrap();
+    // The game behind the menu, and the settings that made it.
+    let mut behind = (None, vec![]);
+    let (mut screen, mut clock) = (vec![], Clock::default());
     let (mut tick, mut combo) = (0u32, false);
     // Buttons still down since a menu: not for the game until they are released.
     let mut stale = u32::MAX;
@@ -649,23 +656,32 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         if let Some(t) = w.ra.poll(cfg, Some(e)) { w.say(&t); }
         // Pictures of the achievements just won, or being read.
         let mut wanted: Vec<String> = w.ra.toasts.iter().map(|t| t.badge.clone()).collect();
-        if let Some(p) = &pause { wanted.extend(p.wanted(&w.ra.book)); }
+        if let Some(p) = &pause { wanted.extend(p.wanted(cfg, &w.ra.book)); }
         w.art.poll(wanted);
         if let Some(p) = &mut pause {
             stale = u32::MAX;
             w.pad_input();
-            let choice = p.update(&w.input, cfg, &w.ra.book);
+            let choice = p.update(&w.input, cfg, (&w.ra.book, &w.art.map), &clock);
             if p.cheats != codes {
                 codes = p.cheats.clone();
                 c.cheat(cheats::pokes(&codes));
                 if write_whole(&cheats_path(id), cheats::write(&codes).as_bytes()).is_err() { w.say(tr("CODES NON ENREGISTRES", "CODES NOT SAVED")); }
             }
-            let wide = fit(ui::W as i32, ui::H as i32, shape(&c.source())).2 as usize;
-            screen.fill(0);
-            ui::picture(&mut screen, &c.source(), ((ui::W - wide) / 2, 0, wide, ui::H), true);
-            let view = if p.looks() { glimpse(&mut look, &c.source(), cfg) } else { None };
-            p.draw(&mut screen, cfg, &title, (8 * SHOT.0, 7 * SHOT.1), (&w.ra.book, &w.art.map), tick, view.as_ref());
-            w.menus(&screen);
+            let (wide, high) = w.room();
+            let look = Some((cfg.filter, cfg.mist, (wide, high)));
+            let new = behind.0 != look;
+            if new {
+                let (x, y, gw, gh) = fit(wide as i32, high as i32, shape(&c.source()));
+                (w.kind, w.filter.mist) = (cfg.filter, cfg.mist);
+                let shot = w.through(&c.source(), (gw.max(1) as usize, gh.max(1) as usize));
+                behind = (look, vec![0; wide * high]);
+                ui::behind(&mut behind.1, wide, [x, y, gw, gh], &shot);
+            }
+            if new || p.moves() {
+                screen.clone_from(&behind.1);
+                p.draw(&mut screen, wide, cfg, (&w.ra.book, &w.art.map), &clock);
+            }
+            w.menus(&screen, wide);
             w.hush(cfg.volume);
             w.wait(TICK);
             (w.kind, w.filter.mist) = (cfg.filter, cfg.mist);
@@ -704,7 +720,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
         let (back, fast) = (held(0x08, ui::unused(&w.pads, &w.pad.raw, 6)), held(0x09, ui::unused(&w.pads, &w.pad.raw, 7)));
         // F1, Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
-        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; pause = Some(Pause::new(from_launcher, slots(id), slot, codes.clone())); }
+        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
         combo = both;
         let keys = b & !stale;
         // Three times faster than it was played.
@@ -730,6 +746,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, fro
             for k in 1..=ahead { c.play(keys, k < ahead); }
         }
         w.show(&c.source());
+        clock.beat();
         if ahead > 0 { c.take(&now); }
         // The sound card has its own clock: follow it, so that its queue never runs dry nor overflows.
         let queue = w.sound.queued();
@@ -774,7 +791,7 @@ fn start(path: &Path) -> Result<(), String> {
     unsafe {
         let mut w = Window::open(&e.name, true);
         cfg.full = true;
-        play(&mut w, &mut cfg, &mut c, &e, false, false);
+        play(&mut w, &mut cfg, &mut c, &e, false);
         DestroyWindow(w.hwnd);
     }
     Ok(())
@@ -787,7 +804,7 @@ pub fn measure(path: &Path, n: u32, filter: u8, fake: bool, force: bool) {
     unsafe {
         let mut w = Window::open(&e.name, true);
         (w.test, w.fake, w.force, cfg.filter) = (Some((n, vec![])), fake, force, filter.min(crate::filter::names().len() as u8 - 1));
-        play(&mut w, &mut cfg, &mut c, &e, false, false);
+        play(&mut w, &mut cfg, &mut c, &e, false);
         // The first second starts everything.
         let all: Vec<f64> = w.test.take().map_or(vec![], |t| t.1).windows(2).skip(60).map(|t| (t[1] - t[0]).as_secs_f64() * 1000.0).collect();
         let (own, mean) = (period(&c).as_secs_f64() * 1000.0, all.iter().sum::<f64>() / all.len().max(1) as f64);
@@ -813,9 +830,11 @@ pub fn launcher(dir: Option<&Path>) {
         let mut screen: Box<Screen> = vec![0; ui::PW * ui::PH].into_boxed_slice().try_into().unwrap();
         let mut preview: Option<(Entry, Result<Console, String>)> = None;
         let mut resumed = false;
+        // The settings are drawn on the launcher as it was when they opened, at the size of the window.
+        let (mut under, mut over): ((Option<(usize, usize)>, Vec<u32>), Vec<u32>) = ((None, vec![]), vec![]);
         while w.poll(&mut l.cfg) {
             w.pad_input();
-            if w.ra.poll(&mut l.cfg, None).is_some() || l.cfg.said == tr("CONNECTE", "CONNECTED") { l.cfg.said = tr("CONNEXION REUSSIE", "CONNECTED TO THE ACCOUNT").into(); write_config(&l.cfg); }
+            if w.ra.poll(&mut l.cfg, None).is_some() || l.cfg.said == tr("Connecté", "Connected") { l.cfg.said = tr("Connexion réussie", "Connected to the account").into(); write_config(&l.cfg); }
             let input = std::mem::take(&mut w.input);
             match l.update(&input) {
                 Order::Nothing => {}
@@ -830,7 +849,7 @@ pub fn launcher(dir: Option<&Path>) {
                     preview = None;
                     write_config(&l.cfg);
                     match e.open() {
-                        Ok(mut c) => { l.status.clear(); l.cfg.full = true; if !play(&mut w, &mut l.cfg, &mut c, &e, true, resume) { break; } }
+                        Ok(mut c) => { l.status.clear(); l.cfg.full = true; if !play(&mut w, &mut l.cfg, &mut c, &e, resume) { break; } }
                         Err(why) => l.status = why.replace('\n', " "),
                     }
                     w.due = Instant::now();
@@ -856,8 +875,15 @@ pub fn launcher(dir: Option<&Path>) {
                 None => Err("..."),
             };
             w.art.poll(l.wanted());
-            l.draw(&mut screen, shown.as_ref().map_err(|e| *e), &w.art.map);
-            w.menus(&screen);
+            // The settings come over the launcher as it was.
+            let size = w.room();
+            if l.board().is_none() || under.0 != Some(size) { l.draw(&mut screen, shown.as_ref().map_err(|e| *e), &w.art.map); }
+            if let Some(b) = l.board() {
+                let new = under.0 != Some(size);
+                if new { under = (Some(size), vec![0; size.0 * size.1]); ui::behind(&mut under.1, size.0, [0, 0, size.0 as i32, size.1 as i32], &(screen.to_vec(), ui::PW)); }
+                if new || b.moves() { over.clone_from(&under.1); b.draw(&mut over, size.0, &l.cfg); }
+                w.menus(&over, size.0);
+            } else { under.0 = None; w.menus(&screen[..], ui::PW); }
             w.wait(TICK);
         }
         write_config(&l.cfg);

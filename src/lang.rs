@@ -22,6 +22,8 @@ pub fn usual() -> bool {
 #[cfg(test)]
 pub fn usual() -> bool { false }
 
+/// Of the texts of `menu`, written in five languages.
+pub fn column() -> usize { self::english() as usize }
 pub fn tr(french: &'static str, english: &'static str) -> &'static str { if self::english() { english } else { french } }
 /// `format!`, in the language of the player.
 macro_rules! trf { ($french:literal, $english:literal $($rest:tt)*) => { if crate::lang::english() { format!($english $($rest)*) } else { format!($french $($rest)*) } } }

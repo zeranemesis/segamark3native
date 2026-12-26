@@ -13,16 +13,16 @@ Download `segamark3native-0.5.0-windows-x64.zip` from the [Releases](https://git
 
 - Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.
 - Or drop a game, a zip or a folder on the program.
-- Player 1: arrows, W and X, Enter for PAUSE. Player 2: I J K L, G and H. Everything can be changed in SETTINGS, KEYS.
+- Player 1: arrows, W and X, Enter for PAUSE. Player 2: I J K L, G and H. Everything can be changed in the menu, Controls page.
 - Light gun, paddle and trackball: the mouse, in the games that use them.
-- F1 in a game: the menu, with saved states, achievements, codes, settings and BACK TO THE LAUNCHER. F1 again: back to the game, from anywhere in the menu. Esc opens it too.
+- F1 in a game: the menu, the same as in the other launchers: Saved states, Display, Smoothness, Sound, Controls, Cheat codes, Achievements, Restart, Quit the game. F1 again: back to the game, from anywhere in the menu. Esc opens it too.
   In the launcher, F1 opens the settings, folder of the games included, and Esc quits.
 - Menus work with the keyboard, a pad or the mouse: click to choose, right click to go back, wheel to scroll.
 - F5 / F7: save / load a state (6 slots with their picture, chosen in the menu).
   Tab: fast forward. Backspace: rewind.
-- Everything opens in full screen. F11, Alt+Enter or the FULL SCREEN setting switch to a window; a game always starts in full screen.
+- Everything opens in full screen. F11, Alt+Enter or the "Full screen" setting switch to a window; a game always starts in full screen.
 - Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
-  The buttons of each player, automatic fire and the stick dead zone are chosen in SETTINGS, GAMEPADS.
+  The buttons of each player, automatic fire and the stick dead zone are chosen on the Controls page.
 - A game played for more than ten seconds is kept when you leave it: in the launcher, RESUME THE GAME goes back to it.
 - A `.sav` or `.srm` save next to the game is picked up the first time; it is never modified.
 
@@ -51,7 +51,7 @@ Only folder written to: `%APPDATA%\segamark3native` (settings, saves, states, ch
 
 ## Cheat codes
 
-In a game: F1, then CHEAT CODES. Enter turns a code on or off, Del deletes it, ADD A CODE asks for a new one and its name.
+In a game: F1, then Cheat codes. Enter turns a code on or off, Del deletes it; under "New code", type the code and its name, then "Add this code".
 
 - Game Genie: `123-456` or `123-456-789`. It changes the program of the game, without touching the file.
 - Action Replay: `00C0-A103`. It holds a value in memory, written again on every frame.
@@ -59,30 +59,30 @@ In a game: F1, then CHEAT CODES. Enter turns a code on or off, Del deletes it, A
 - Several codes for one cheat: `00C-5DE-5D4+03C-59E-91A`.
 
 No code is included. Those of each game, and of each mod, are in `%APPDATA%\segamark3native\triches\Game.sms.txt`, one per line with its name; `- ` before a code turns it off.
-Some codes only act at the start of a game: RESTART takes them into account. A bad code can freeze the game: turn it off and restart.
+Some codes only act at the start of a game: "Restart" takes them into account. A bad code can freeze the game: turn it off and restart.
 A code found for the Game Gear, or for another version of the game, usually does nothing.
 
 ## Settings
 
-In French or English: the language of Windows decides on the first run, then the LANGUE / LANGUAGE line.
+In French or English: the language of Windows decides on the first run, then the "Langue / Language" line.
 By default, no more flickering sprites, and the FM sound of the Japanese consoles in the games that have one.
 Optional: filters (xBR, flat or curved TV, LCD screen), dithering melted into real transparency, hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
 frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
 "Sync to the screen" follows the rate of the screen, for even scrolling: 60, 120, 180 or 240 Hz screens,
 and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace.
 With a graphics card, the card computes the filters, and the TV gains a glow and a mask; without one, the TV stays flat and simpler.
-"Settings for this game only", in the menu of a game, keeps picture, console, keys and gamepad for that game alone.
+"Own settings for this game", on the Display page, keeps picture, console, keys and gamepad for that game alone.
 FM sound, frame rate and console change the next time the game starts.
 
 ## Covers
 
 Those of the libretro project, on GitHub: for each game shown, the launcher asks for the picture with its name, then keeps a small copy
-(about 100 KB). Without a picture, it draws the cartridge. The COVERS (INTERNET) setting stops these requests.
+(about 100 KB). Without a picture, it draws the cartridge. The "Covers (Internet)" setting stops these requests.
 
 ## RetroAchievements
 
-Settings, RETROACHIEVEMENTS: name and password of the account. The password is sent once to the site, never written;
-the token received is kept as plain text in the settings, and LOG OUT erases it. Without an account, nothing is sent to RetroAchievements.
+Achievements page of the menu: name and password of the account. The password is sent once to the site, never written;
+the token received is kept as plain text in the settings, and "Log out" erases it. Without an account, nothing is sent to RetroAchievements.
 "Softcore" mode only. An achievement earned offline is kept and sent later.
 The site does not know this program: it may refuse achievements until it has accepted it.
 
@@ -117,6 +117,6 @@ and those that could not be found are translated the first time they run. The ro
 
 Free software, under the GPL-3.0 licence or later: see [LICENSE](LICENSE). You may use, change and share it, provided that you also give the source code under the same licence.
 
-The FM sound follows emu2413, the achievement rules follow rcheevos and the smooth filter follows xBR, by Hyllian: their licences are in [LICENCES.txt](LICENCES.txt).
+The FM sound follows emu2413, the achievement rules follow rcheevos and the smooth filter follows xBR, by Hyllian; the letters of the menu are those of Windows, or Inter without them: their licences are in [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System and Mark III are trademarks of Sega. segamark3native is neither affiliated with nor endorsed by Sega.
