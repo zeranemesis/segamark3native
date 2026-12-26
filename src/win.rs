@@ -668,7 +668,8 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
                 if write_whole(&cheats_path(id), cheats::write(&codes).as_bytes()).is_err() { w.say(tr("CODES NON ENREGISTRES", "CODES NOT SAVED")); }
             }
             let (wide, high) = w.room();
-            let look = Some((cfg.filter, cfg.mist, (wide, high)));
+            tune(c, cfg);
+            let look = Some((cfg.filter, cfg.mist, cfg.crop, (wide, high)));
             let new = behind.0 != look;
             if new {
                 let (x, y, gw, gh) = fit(wide as i32, high as i32, shape(&c.source()));
