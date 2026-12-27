@@ -17,7 +17,7 @@ macro_rules! wide { ($(#[$m:meta])* $v:vis fn $name:ident($($a:ident: $t:ty),* $
 } }
 pub(crate) use wide;
 
-pub fn names() -> [&'static str; 5] { [tr("PIXELS NETS", "SHARP PIXELS"), tr("LISSE (XBR)", "SMOOTH (XBR)"), tr("TELE CATHODIQUE", "CRT TELEVISION"), tr("ECRAN LCD", "LCD SCREEN"), tr("TELE BOMBEE", "CURVED TELEVISION")] }
+pub fn names() -> [&'static str; 5] { [tr("Pixels nets", "Sharp pixels"), tr("Lissé (xBR)", "Smooth (xBR)"), tr("Télé cathodique", "CRT television"), tr("Écran LCD", "LCD screen"), tr("Télé bombée", "Curved television")] }
 pub const SMOOTH: u8 = 1;
 pub const TUBE: u8 = 2;
 pub const GRID: u8 = 3;

@@ -13,16 +13,16 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
 - Ou déposer un jeu, un zip ou un dossier sur le programme.
-- Joueur 1 : flèches, W et X, Entrée pour PAUSE. Joueur 2 : I J K L, G et H. Tout se change dans RÉGLAGES, TOUCHES.
+- Joueur 1 : flèches, W et X, Entrée pour PAUSE. Joueur 2 : I J K L, G et H. Tout se change dans le menu, page Commandes.
 - Pistolet, molette et boule : la souris, dans les jeux qui s'en servent.
-- F1 en jeu : le menu, avec les états sauvés, les succès, les codes, les réglages et RETOUR AU LANCEUR. F1 encore : retour au jeu, d'où que l'on soit dans le menu. Échap l'ouvre aussi.
+- F1 en jeu : le menu, le même que dans les autres lanceurs : Sauvegardes, Affichage, Fluidité, Son, Commandes, Codes, Succès, Redémarrer, Quitter le jeu. F1 encore : retour au jeu, d'où que l'on soit dans le menu. Échap l'ouvre aussi.
   Dans le lanceur, F1 ouvre les réglages, dossier des jeux compris, et Échap quitte.
 - Les menus se font au clavier, à la manette ou à la souris : clic pour choisir, clic droit pour revenir, molette pour défiler.
 - F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
   Tab : accéléré. Retour arrière : remonter le temps.
-- Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage PLEIN ECRAN passent en fenêtre ; un jeu démarre toujours en plein écran.
+- Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage « Plein écran » passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
-  Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent dans RÉGLAGES, MANETTES.
+  Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent page Commandes.
 - Une partie de plus de dix secondes est gardée quand on la quitte : dans le lanceur, REPRENDRE LA PARTIE y revient.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
 
@@ -51,7 +51,7 @@ Seul dossier écrit : `%APPDATA%\segamark3native` (réglages, sauvegardes, état
 
 ## Codes de triche
 
-En jeu : F1, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr l'efface, AJOUTER UN CODE en demande un nouveau et son nom.
+En jeu : F1, puis Codes. Entrée active ou arrête un code, Suppr l'efface ; sous « Nouveau code », taper le code et son nom puis « Ajouter ce code ».
 
 - Game Genie : `123-456` ou `123-456-789`. Il change le programme du jeu, sans toucher au fichier.
 - Action Replay : `00C0-A103`. Il garde une valeur en mémoire, réécrite à chaque image.
@@ -59,30 +59,30 @@ En jeu : F1, puis CODES DE TRICHE. Entrée active ou arrête un code, Suppr l'ef
 - Plusieurs codes pour une seule triche : `00C-5DE-5D4+03C-59E-91A`.
 
 Aucun code n'est fourni. Ceux de chaque jeu, et de chaque mod, sont dans `%APPDATA%\segamark3native\triches\Jeu.sms.txt`, un par ligne avec son nom ; `- ` devant un code l'arrête.
-Certains codes n'agissent qu'au début d'une partie : RECOMMENCER les prend en compte. Un mauvais code peut bloquer le jeu : il suffit de l'arrêter puis de recommencer.
+Certains codes n'agissent qu'au début d'une partie : « Redémarrer » les prend en compte. Un mauvais code peut bloquer le jeu : il suffit de l'arrêter puis de recommencer.
 Un code trouvé pour la Game Gear, ou pour une autre version du jeu, ne fait en général rien.
 
 ## Réglages
 
-En français ou en anglais : la langue de Windows choisit au premier lancement, puis la ligne LANGUE / LANGUAGE.
+En français ou en anglais : la langue de Windows choisit au premier lancement, puis la ligne « Langue / Language ».
 Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaises dans les jeux qui en ont un.
 Au choix : filtres (xBR, télé plate ou bombée, écran LCD), trames fondues en vraies transparences, bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
 « Image calée sur l'écran » règle la cadence sur celle de l'écran, pour des défilements réguliers : écrans de 60, 120, 180 ou 240 Hz,
 et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme.
 Avec une carte graphique, c'est elle qui calcule les filtres, et la télé gagne un halo et un masque ; sans elle, la télé reste plate et plus simple.
-« Réglages propres à ce jeu », dans le menu d'un jeu, garde pour lui seul l'image, la console, les touches et la manette.
+« Réglages à part pour ce jeu », page Affichage du menu, garde pour lui seul l'image, la console, les touches et la manette.
 Le son FM, la cadence et la console changent au prochain départ du jeu.
 
 ## Jaquettes
 
 Celles du projet libretro, sur GitHub : pour chaque jeu affiché, le lanceur y demande l'image de son nom, puis la garde en petit
-(environ 100 Ko). Sans image, il dessine la cartouche. Le réglage « JAQUETTES (INTERNET) » arrête ces demandes.
+(environ 100 Ko). Sans image, il dessine la cartouche. Le réglage « Jaquettes (Internet) » arrête ces demandes.
 
 ## RetroAchievements
 
-Réglages, RETROACHIEVEMENTS : nom et mot de passe du compte. Le mot de passe est envoyé une fois au site, jamais écrit ;
-le jeton reçu est gardé en clair dans les réglages, et « SE DECONNECTER » l'efface. Sans compte, rien n'est envoyé à RetroAchievements.
+Page Succès du menu : nom et mot de passe du compte. Le mot de passe est envoyé une fois au site, jamais écrit ;
+le jeton reçu est gardé en clair dans les réglages, et « Se déconnecter » l'efface. Sans compte, rien n'est envoyé à RetroAchievements.
 Mode « softcore » seulement. Un succès gagné sans réseau est gardé et envoyé plus tard.
 Le site ne connaît pas ce programme : il peut refuser les succès tant qu'il ne l'a pas accepté.
 
@@ -109,6 +109,8 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `jit.rs`, `asm.rs` | code natif en mémoire et liens entre blocs ; assembleur x64 |
 | `vdp.rs`, `psg.rs`, `fm.rs` | image, son, son FM |
 | `console.rs`, `filter.rs`, `ui.rs`, `win.rs`, `zip.rs` | états, filtres, menus, fenêtre, archives |
+| `menu.rs`, `font.rs` | menu en jeu et réglages, les mêmes fichiers que dans nes-recomp, snes-recomp et mk-1601native ; lettres de Windows, ou Inter |
+| `pause.rs` | les lignes de ce menu propres à cette console |
 | `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
 | `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
@@ -138,6 +140,6 @@ Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classemen
 
 Logiciel libre, licence GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Tu peux l'utiliser, le modifier et le redistribuer, à condition de donner aussi le code source sous la même licence.
 
-Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
+Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian ; les lettres du menu sont celles de Windows, ou Inter à défaut : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.
