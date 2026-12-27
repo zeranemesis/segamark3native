@@ -109,7 +109,7 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `jit.rs`, `asm.rs` | code natif en mémoire et liens entre blocs ; assembleur x64 |
 | `vdp.rs`, `psg.rs`, `fm.rs` | image, son, son FM |
 | `console.rs`, `filter.rs`, `ui.rs`, `win.rs`, `zip.rs` | états, filtres, menus, fenêtre, archives |
-| `menu.rs`, `font.rs` | menu en jeu et réglages, les mêmes fichiers que dans nes-recomp, snes-recomp et mk-1601native ; lettres de Windows, ou Inter |
+| `menu.rs`, `font.rs` | menu en jeu et réglages, les mêmes fichiers que dans nes-recomp, snes-recomp et mk-1601native ; au style de Decompii |
 | `pause.rs` | les lignes de ce menu propres à cette console |
 | `lang.rs` | choix de la langue ; chaque texte est écrit en français et en anglais là où il s'affiche |
 | `art.rs`, `image.rs` | jaquettes, badges des succès et images des mods |
@@ -140,6 +140,6 @@ Non géré : jeux Game Gear et SG-1000, Graphic Board, jeu en réseau, classemen
 
 Logiciel libre, licence GPL-3.0 ou ultérieure : voir [LICENSE](LICENSE). Tu peux l'utiliser, le modifier et le redistribuer, à condition de donner aussi le code source sous la même licence.
 
-Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian ; les lettres du menu sont celles de Windows, ou Inter à défaut : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
+Le son FM suit emu2413, les règles des succès suivent rcheevos et le filtre lisse suit xBR, de Hyllian ; les lettres du menu sont les Rounded M+, comme dans Decompii : leurs licences sont dans [LICENCES.txt](LICENCES.txt).
 
 Sega, Master System et Mark III sont des marques de Sega. segamark3native n'est ni affilié à Sega ni approuvé par Sega.
