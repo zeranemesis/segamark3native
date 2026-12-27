@@ -8,7 +8,7 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.5.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.6.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -28,6 +28,13 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
   Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent page Commandes.
 - Une partie de plus de dix secondes est gardée quand on la quitte : dans le lanceur, REPRENDRE LA PARTIE y revient.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
+
+## Linux
+
+Le même programme : décompresser `segamark3native-linux-x64.tar.gz`, puis lancer `./segamark3native`. Pour le compiler soi-même, `./livraison-linux.sh` (Rust suffit) fait cette archive dans `dist`.
+Il faut un PC 64 bits et SDL2, présent sur presque toutes les distributions (Debian et Ubuntu : `sudo apt install libsdl2-2.0-0`).
+En plus, selon l'usage : libcurl pour les succès, jaquettes et mods, `bsdtar` pour les mods en 7z ou rar (`libarchive-tools`), libwebp pour certaines images.
+Là où ces pages disent `%APPDATA%\segamark3native`, c'est `~/.local/share/segamark3native`.
 
 ## Mods
 
@@ -72,7 +79,7 @@ Par défaut, plus de sprites qui clignotent, et le son FM des consoles japonaise
 Au choix : filtres (xBR, télé plate ou bombée, écran LCD), trames fondues en vraies transparences, bord gauche caché, processeur +50 % ou ×2 contre les ralentissements, 50 ou 60 images par seconde,
 images jouées en avance pour réduire le temps de réponse, jeux 3-D sans lunettes ou en rouge et cyan.
 « Image calée sur l'écran » règle la cadence sur celle de l'écran, pour des défilements réguliers : écrans de 60, 120, 180 ou 240 Hz,
-et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme.
+et de 50, 100 ou 200 Hz pour les jeux européens. Sur les autres, et sans Direct3D 11, une minuterie donne le rythme. Les touches sont lues au dernier moment avant l'affichage quand l'écran donne le rythme.
 Avec une carte graphique, c'est elle qui calcule les filtres, et la télé gagne un halo et un masque ; sans elle, la télé reste plate et plus simple.
 « Réglages à part pour ce jeu », page Affichage du menu, garde pour lui seul l'image, la console, les touches et la manette.
 Le son FM, la cadence et la console changent au prochain départ du jeu.
@@ -119,6 +126,7 @@ Version jeune : tous les jeux ont été lancés, aucun n'a été joué jusqu'au 
 | `cheats.rs` | lecture des codes de triche ; `sms.rs` les applique |
 | `mods.rs`, `xdelta.rs` | patchs, GameBanana et espace disque |
 | `screen.rs`, `filter.hlsl` | image par Direct3D, calée sur l'écran ; filtres de la carte graphique |
+| `late.rs`, `audio.rs` | moment où les touches sont lues ; son à délai court |
 | `crash.rs` | rapport de plantage |
 | `ra.rs`, `net.rs` | règles des succès ; échanges avec les sites |
 | `check.rs`, `bench.rs` | Z80 témoin des tests ; mesures et contrôles |

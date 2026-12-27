@@ -4,7 +4,7 @@ use std::{ffi::c_void, mem::{size_of, zeroed}, ptr::{null, null_mut}};
 
 type Ptr = *const c_void;
 type Object = *mut c_void;
-#[link(name = "kernel32")]
+#[cfg_attr(windows, link(name = "kernel32"))]
 extern "system" {
     fn LoadLibraryExA(name: *const u8, file: Ptr, how: u32) -> Ptr;
     fn GetProcAddress(m: Ptr, name: *const u8) -> Ptr;
@@ -196,6 +196,8 @@ impl Screen {
         done
     }
     pub unsafe fn read(&mut self, to: &mut Vec<u32>) -> bool { self.card.as_mut().is_some_and(|c| c.read(self.device, self.context, to).is_some()) }
+    /// Whether `wait` knows when that is.
+    pub fn tells(&self) -> bool { !self.ready.is_null() }
     /// Until the screen can take one more picture.
     pub unsafe fn wait(&self) { if !self.ready.is_null() { WaitForSingleObject(self.ready, 100); } }
     /// Shows a picture, black around it. `every`: how many times the screen shows it, or 0 not to wait for the screen.
@@ -236,7 +238,7 @@ impl Drop for Screen {
 
 /// Pictures a second of a screen, by its name, as Windows rounds it; 0 if it does not say.
 pub unsafe fn rate(name: &[u16; 32]) -> u32 {
-    #[link(name = "user32")]
+    #[cfg_attr(windows, link(name = "user32"))]
     extern "system" { fn EnumDisplaySettingsW(name: *const u16, mode: u32, out: *mut Mode) -> i32; }
     /// DEVMODEW.
     #[repr(C)]
@@ -296,7 +298,7 @@ fn games_and_screens() {
 #[test]
 fn a_card_makes_the_same_picture() {
     use crate::filter::{Filter, Source, CURVED, GRID, SMOOTH, TUBE};
-    #[link(name = "user32")]
+    #[cfg_attr(windows, link(name = "user32"))]
     extern "system" { fn CreateWindowExA(ex: u32, class: *const u8, title: Ptr, style: u32, x: i32, y: i32, w: i32, h: i32, parent: Ptr, menu: Ptr, inst: Ptr, p: Ptr) -> Ptr; }
     unsafe {
         let window = CreateWindowExA(0, c"STATIC".as_ptr().cast(), null(), 0, 0, 0, 600, 500, null(), null(), null(), null());

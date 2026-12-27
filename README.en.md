@@ -8,7 +8,7 @@ Your Master System and Mark III games recompiled to native x86-64 code for Windo
 
 ## Getting started
 
-Download `segamark3native-0.5.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
+Download `segamark3native-0.6.0-windows-x64.zip` from the [Releases](https://github.com/zeranemesis/segamark3native/releases), unzip it and run `segamark3native.exe`.
 64-bit Windows is required. The program is not signed: Windows or an antivirus may ask for confirmation, or block it.
 
 - Double-click: the launcher. Choose the folder of your games (`.sms`, `.zip`, and zip inside a zip): nothing is extracted.
@@ -72,7 +72,7 @@ By default, no more flickering sprites, and the FM sound of the Japanese console
 Optional: filters (xBR, flat or curved TV, LCD screen), dithering melted into real transparency, hidden left border, processor +50 % or ×2 against slowdowns, 50 or 60 frames per second,
 frames run ahead to reduce input lag, 3-D games without glasses or in red and cyan.
 "Sync to the screen" follows the rate of the screen, for even scrolling: 60, 120, 180 or 240 Hz screens,
-and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace.
+and 50, 100 or 200 Hz for European games. On others, and without Direct3D 11, a timer sets the pace. When the screen does, the buttons are read at the last moment before each picture.
 With a graphics card, the card computes the filters, and the TV gains a glow and a mask; without one, the TV stays flat and simpler.
 "Own settings for this game", on the Display page, keeps picture, console, keys and gamepad for that game alone.
 FM sound, frame rate and console change the next time the game starts.
