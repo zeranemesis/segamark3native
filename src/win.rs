@@ -721,7 +721,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
         let (back, fast) = (held(0x08, ui::unused(&w.pads, &w.pad.raw, 6)), held(0x09, ui::unused(&w.pads, &w.pad.raw, 7)));
         // F1, Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
-        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
+        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); w.voice = crate::menu::opening(RATE); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
         combo = both;
         let keys = b & !stale;
         // Three times faster than it was played.
