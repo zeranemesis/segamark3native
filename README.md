@@ -19,7 +19,10 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
   Dans le lanceur, F1 ouvre les réglages, dossier des jeux compris, et Échap quitte.
 - Les menus se font au clavier, à la manette ou à la souris : clic pour choisir, clic droit pour revenir, molette pour défiler.
 - F5 / F7 : sauver / charger l'état (6 emplacements avec leur image, à choisir dans le menu).
+  F6 : changer de place. F8 : ralenti. F9 : image par image. F12 : photo de l'écran (`%APPDATA%\segamark3native\captures`).
   Tab : accéléré. Retour arrière : remonter le temps.
+- Affichage : « Force du lissage » (Léger, Moyen, Fort) pour le filtre lissé ; « Pixels tous identiques » (agrandissement entier, coupé d'origine).
+  Fluidité : « Pause hors fenêtre » (activée d'origine) et « Reprendre où j'ai quitté ».
 - Tout s'ouvre en plein écran. F11, Alt+Entrée ou le réglage « Plein écran » passent en fenêtre ; un jeu démarre toujours en plein écran.
 - Manettes Xbox et autres : gâchettes pour accélérer et remonter le temps, Select + Start pour le menu.
   Les boutons de chaque joueur, le tir automatique et le jeu du stick se choisissent page Commandes.

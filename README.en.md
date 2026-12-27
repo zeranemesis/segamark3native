@@ -19,7 +19,10 @@ Download `segamark3native-0.5.0-windows-x64.zip` from the [Releases](https://git
   In the launcher, F1 opens the settings, folder of the games included, and Esc quits.
 - Menus work with the keyboard, a pad or the mouse: click to choose, right click to go back, wheel to scroll.
 - F5 / F7: save / load a state (6 slots with their picture, chosen in the menu).
+  F6: next slot. F8: slow motion. F9: frame by frame. F12: screenshot (`%APPDATA%\segamark3native\captures`).
   Tab: fast forward. Backspace: rewind.
+- Display: "Smoothing strength" (Light, Medium, Strong) for the smooth filter; "Equal pixels" (whole-number scaling, off by default).
+  Smoothness: "Pause in background" (on by default) and "Resume where I left".
 - Everything opens in full screen. F11, Alt+Enter or the "Full screen" setting switch to a window; a game always starts in full screen.
 - Xbox and other gamepads: triggers to fast forward and rewind, Select + Start for the menu.
   The buttons of each player, automatic fire and the stick dead zone are chosen on the Controls page.

@@ -1,16 +1,17 @@
 //! What the player can do and change, as lines of the menu: over a game with F1, and in the launcher.
-use crate::{cheats::{self, Cheat}, filter::names, lang::{self, tr, trf}, menu::{Act, Clock, Info, Is, Keys, Menu, Page, Prize, Row, Shot}, ra::Book,
+use crate::{cheats::{self, Cheat}, filter::{forces, names}, lang::{self, tr, trf}, menu::{Act, Clock, Info, Is, Keys, Menu, Page, Prize, Row, Shot}, ra::Book,
     ui::{ahead, boost, glasses, own_key, place, rate, Config, Input, Pictures, Slots, DEAD, FAST, JOBS, N, PAD, USUAL}};
 
 /// A setting.
 #[derive(Clone, Copy, PartialEq, Debug)]
-enum Set { Full, Volume, Filter, Mist, Sync, All, Crop, Glasses, Fm, Boost, Rate, Place, Ahead, Fast, Dead, Covers, Language, Reset, Own }
+enum Set { Full, Volume, Filter, Mist, Sync, All, Crop, Glasses, Fm, Boost, Rate, Place, Ahead, Fast, Dead, Force, Exact, Rest, Resume, Covers, Language, Reset, Own }
 impl Set {
     fn name(self) -> &'static str {
         match self {
             Set::Full => tr("Plein écran", "Full screen"), Set::Volume => "Volume", Set::Filter => tr("Filtre", "Filter"), Set::Mist => tr("Fondre les trames", "Melt dithering"), Set::Sync => tr("Image calée sur l'écran", "Sync to the screen"),
             Set::All => tr("Sprites sans clignoter", "No sprite flicker"), Set::Crop => tr("Cacher le bord gauche", "Hide the left edge"), Set::Glasses => tr("Jeux 3-D", "3-D games"), Set::Fm => tr("Son FM (Japon)", "FM sound (Japan)"), Set::Boost => tr("Processeur", "Processor"),
             Set::Rate => tr("Images par seconde", "Frames per second"), Set::Place => "Console", Set::Ahead => tr("Réponse des boutons", "Button response"), Set::Fast => tr("Avance rapide", "Fast forward"), Set::Dead => tr("Zone morte du stick", "Stick dead zone"),
+            Set::Force => tr("Force du lissage", "Smoothing strength"), Set::Exact => tr("Pixels tous identiques", "Equal pixels"), Set::Rest => tr("Pause hors fenêtre", "Pause in background"), Set::Resume => tr("Reprendre où j'ai quitté", "Resume where I left"),
             Set::Covers => tr("Jaquettes (Internet)", "Covers (Internet)"), Set::Language => "Langue / Language", Set::Reset => tr("Réglages d'origine", "Default settings"), Set::Own => tr("Réglages à part pour ce jeu", "Own settings for this game"),
         }
     }
@@ -34,18 +35,22 @@ impl Set {
             Set::Ahead => tr("Montre plus tôt l'effet des boutons. Demande un PC plus rapide.", "Shows the effect of the buttons earlier. Needs a faster PC."),
             Set::Fast => tr("Vitesse quand on tient Tab ou la gâchette droite.", "Speed while Tab or the right trigger is held."),
             Set::Dead => tr("Augmentez si le personnage avance tout seul.", "Raise it if the character moves by itself."),
+            Set::Force => tr("Ne sert qu'avec le filtre lissé. Moins fort, les petites lettres restent plus lisibles.", "Only for the smooth filter. When lighter, small letters stay easier to read."),
+            Set::Exact => tr("Chaque pixel du jeu a la même taille. L'image peut être plus petite.", "Every pixel of the game has the same size. The picture may be smaller."),
+            Set::Rest => tr("Le jeu s'arrête quand vous passez à une autre fenêtre.", "The game stops when you go to another window."),
+            Set::Resume => tr("Garde la partie quand vous quittez, et propose de la reprendre.", "Keeps the game when you leave, and offers to continue it."),
             Set::Covers => tr("Cherche les jaquettes sur Internet d'après le nom du jeu.", "Looks for covers on the Internet by the name of the game."),
             Set::Language => tr("Langue des menus.", "Language of the menus."),
             Set::Reset => tr("Remet tout comme au départ, sauf les touches, le dossier et le compte.", "Puts everything back, except the keys, the folder and the account."),
             Set::Own => tr("Les réglages d'image, de console et de commandes ne valent plus que pour ce jeu.", "The picture, console and control settings are for this game only."),
         }
     }
-    fn switch(self, c: &mut Config) -> Option<&mut bool> { Some(match self { Set::Full => &mut c.full, Set::Mist => &mut c.mist, Set::Sync => &mut c.sync, Set::All => &mut c.all, Set::Crop => &mut c.crop, Set::Fm => &mut c.fm, Set::Covers => &mut c.covers, _ => return None }) }
+    fn switch(self, c: &mut Config) -> Option<&mut bool> { Some(match self { Set::Full => &mut c.full, Set::Mist => &mut c.mist, Set::Sync => &mut c.sync, Set::All => &mut c.all, Set::Crop => &mut c.crop, Set::Fm => &mut c.fm, Set::Covers => &mut c.covers, Set::Exact => &mut c.exact, Set::Rest => &mut c.rest, Set::Resume => &mut c.resume, _ => return None }) }
     /// Where a choice is kept, and what it can be.
     fn choice(self, c: &mut Config) -> Option<(&mut u8, Vec<String>)> {
         let words = |l: &[&str]| l.iter().map(|w| w.to_string()).collect();
         Some(match self {
-            Set::Filter => (&mut c.filter, words(&names())), Set::Glasses => (&mut c.glasses, words(&glasses())), Set::Boost => (&mut c.boost, words(&boost().map(|b| b.0))), Set::Rate => (&mut c.rate, words(&rate())), Set::Place => (&mut c.place, words(&place())),
+            Set::Filter => (&mut c.filter, words(&names())), Set::Force => (&mut c.force, words(&forces().map(|f| f.0))), Set::Glasses => (&mut c.glasses, words(&glasses())), Set::Boost => (&mut c.boost, words(&boost().map(|b| b.0))), Set::Rate => (&mut c.rate, words(&rate())), Set::Place => (&mut c.place, words(&place())),
             Set::Ahead => (&mut c.ahead, words(&ahead())), Set::Fast => (&mut c.fast, FAST.map(|n| format!("×{n}")).into()), Set::Dead => (&mut c.dead, DEAD.map(|n| format!("{n} %")).into()), _ => return None,
         })
     }
@@ -62,7 +67,7 @@ impl Set {
         else if self == Set::Own { c.part(); }
         else if self == Set::Language { c.english = !c.english; lang::set(c.english); }
         // The keys stay: they have their own line for that.
-        else if self == Set::Reset { let (d, keys, pad, dead) = (Config::default(), c.keys, c.pad, c.dead); c.take(&d.game()); (c.volume, c.fast, c.sync, c.keys, c.pad, c.dead) = (d.volume, d.fast, d.sync, keys, pad, dead); }
+        else if self == Set::Reset { let (d, keys, pad, dead) = (Config::default(), c.keys, c.pad, c.dead); c.take(&d.game()); (c.volume, c.fast, c.sync, c.rest, c.resume, c.keys, c.pad, c.dead) = (d.volume, d.fast, d.sync, d.rest, d.resume, keys, pad, dead); }
     }
 }
 
@@ -72,9 +77,9 @@ enum Line { Words, Set(Set), Looks, /** Of the keyboard; by its number for the f
 /// Filters of the three pictures.
 const LOOKS: [u8; 3] = [0, 1, 2];
 /// The other keys, on the keyboard and on the pad.
-fn help() -> [[&'static str; 3]; 7] {
-    [["Menu", tr("F1 ou Échap", "F1 or Esc"), "Select + Start"], [tr("Plein écran", "Full screen"), "F11", ""], [tr("Sauver l'état", "Save state"), "F5", ""], [tr("Charger l'état", "Load state"), "F7", ""],
-    [tr("Avance rapide", "Fast forward"), tr("Tenir Tab", "Hold Tab"), tr("Gâchette droite", "Right trigger")], [tr("Revenir en arrière", "Rewind"), tr("Tenir Retour", "Hold Backspace"), tr("Gâchette gauche", "Left trigger")], [tr("Pistolet, molette, boule", "Gun, paddle, ball"), tr("Souris", "Mouse"), ""]]
+fn help() -> [[&'static str; 3]; 11] {
+    [["Menu", tr("F1 ou Échap", "F1 or Esc"), "Select + Start"], [tr("Plein écran", "Full screen"), "F11", ""], [tr("Sauver l'état", "Save state"), "F5", ""], [tr("Charger l'état", "Load state"), "F7", ""], [tr("Changer de place", "Next slot"), "F6", ""],
+    [tr("Avance rapide", "Fast forward"), tr("Tenir Tab", "Hold Tab"), tr("Gâchette droite", "Right trigger")], [tr("Revenir en arrière", "Rewind"), tr("Tenir Retour", "Hold Backspace"), tr("Gâchette gauche", "Left trigger")], [tr("Ralenti", "Slow motion"), "F8", ""], [tr("Image par image", "Frame by frame"), "F9", ""], [tr("Photo de l'écran", "Screenshot"), "F12", ""], [tr("Pistolet, molette, boule", "Gun, paddle, ball"), tr("Souris", "Mouse"), ""]]
 }
 
 /// The menu and what is being typed in it.
@@ -103,11 +108,11 @@ impl Board {
             Page::Picture => {
                 let cards = [[tr("Pixels nets", "Sharp pixels"), tr("Comme les données", "As the data"), tr("du jeu", "of the game")], [tr("Lissé", "Smooth"), tr("Contours arrondis", "Rounded edges"), "xBR"], [tr("Télé", "Television"), tr("Lignes et halo", "Lines and glow"), tr("d'un tube", "of a tube")]];
                 let mut l = vec![(Line::Looks, Row::new("", Is::Cards(cards.map(|c| c.map(String::from)), LOOKS.iter().position(|&f| f == c.filter)), Filter.about(c)))];
-                l.extend([Filter, Mist, Full, All, Crop, Glasses].map(set));
+                l.extend([Filter, Force, Mist, Full, Exact, All, Crop, Glasses].map(set));
                 if c.own.is_some() { l.extend([Own, Reset, Language].map(set)); }
                 l
             }
-            Page::Smooth => [Sync, Ahead, Boost, Fast].map(set).into_iter().chain([Rate, Place].map(|s| (Line::Set(s), Row::new(s.name(), s.is(c), s.about(c)).later()))).collect(),
+            Page::Smooth => [Sync, Ahead, Boost, Fast, Rest, Resume].map(set).into_iter().chain([Rate, Place].map(|s| (Line::Set(s), Row::new(s.name(), s.is(c), s.about(c)).later()))).collect(),
             Page::Sound => vec![set(Volume), (Line::Set(Fm), Row::new(Fm.name(), Fm.is(c), Fm.about(c)).later())],
             Page::Controls => {
                 let press = |line: Line, who: usize, name: String| if self.waiting == Some((line, who)) { tr("Appuyez…", "Press…").into() } else { name };
@@ -238,7 +243,7 @@ impl Game {
         let prizes = if page != Page::Success || c.token.is_empty() { vec![] } else {
             book.list.iter().map(|t| Prize { title: &t.title, text: &t.text, points: t.points, got: t.got, badge: picture(&t.badge), known: t.trigger.is_some(), far: t.trigger.as_ref().and_then(|t| t.measured).map(|(n, of)| (n as u64, of as u64)) }).collect()
         };
-        Info { title: &self.title, cover: picture(&self.cover), played: Some(clock.told()), rows, shots, prizes, won: (!book.list.is_empty()).then(|| (book.got(), book.list.len())), kept: true }
+        Info { title: &self.title, cover: picture(&self.cover), played: Some(clock.told()), rows, shots, prizes, won: (!book.list.is_empty()).then(|| (book.got(), book.list.len())), kept: c.resume }
     }
 }
 impl Pause {
@@ -332,6 +337,23 @@ mod tests {
         // Everything but the keys and the account goes back as it was.
         Set::Reset.change(&mut c, false);
         assert!(c.filter == 0 && c.volume == 10 && c.token == "abc" && c.keys[0] == 0x51 && c.pad[0][0] == 5);
+    }
+
+    #[test]
+    fn the_new_settings_are_kept_and_old_files_still_load() {
+        // Without the new lines, as written by earlier versions: nothing changes.
+        let old = Config::read("filtre=1\nrapide=2\nstick=3\n");
+        assert!(old.force == 2 && !old.exact && old.rest && old.resume);
+        let mut c = Config::default();
+        for s in [Set::Force, Set::Exact, Set::Rest, Set::Resume] { s.change(&mut c, false); }
+        assert!(c.force == 0 && c.exact && !c.rest && !c.resume);
+        assert!(Config::read(&c.write()) == c);
+        // The picture may be the game's own; pausing and resuming are not.
+        let t = c.game();
+        assert!(t.contains("lissage=0\n") && t.contains("entiers=1\n") && !t.contains("pause=") && !t.contains("reprise="));
+        Set::Reset.change(&mut c, false);
+        assert!(c.force == 2 && !c.exact && c.rest && c.resume);
+        assert_eq!(help().map(|h| h[1]).iter().filter(|k| ["F6", "F8", "F9", "F12"].contains(k)).count(), 4);
     }
 
     #[test]

@@ -1,6 +1,6 @@
-//! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games and states.
+//! Minimal Win32 front end: no dependency, and nothing written to the disk but settings, saved games, states and pictures of the screen.
 use crate::lang::{tr, trf};
-use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{Filter, Source}, menu::Clock, mods, net::{self, Ra}, screen, pause::{Choice, Pause}, ui::{self, Config, Game, Input, Launcher, Order, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
+use crate::{art::Art, carts::Plug, cheats, crash, console::{Console, Rewind}, filter::{self, Filter, Source}, menu::Clock, mods, net::{self, Ra}, png, screen, pause::{Choice, Pause}, ui::{self, Config, Game, Input, Launcher, Order, Screen}, sms::PAUSE, zip::{Entry, Library, Place}};
 use std::{sync::mpsc::{channel, Receiver}, ffi::c_void, io::Write as _, mem::size_of, path::{Path, PathBuf}, ptr::null, time::{Duration, Instant}};
 
 const RATE: u32 = 48000;
@@ -175,13 +175,22 @@ const fn fit(cw: i32, ch: i32, (a, b): (i32, i32)) -> (i32, i32, i32, i32) {
     let (w, h) = if cw * b > ch * a { (ch * a / b, ch) } else { (cw, cw * b / a) };
     ((cw - w) / 2, (ch - h) / 2, w, h)
 }
-/// Shape of a picture of the console: its dots are a little wide on a television.
-fn shape(s: &Source) -> (i32, i32) { (8 * s.w as i32, 7 * s.h as i32) }
+/// Where the picture of a game of `w` x `h` dots goes. `whole`: with square dots, each of a whole number of dots of the
+/// screen: smaller, unless it falls right.
+const fn view(cw: i32, ch: i32, (w, h): (i32, i32), whole: bool) -> (i32, i32, i32, i32) {
+    let k = if cw / w < ch / h { cw / w } else { ch / h };
+    if whole && k > 0 { ((cw - w * k) / 2, (ch - h * k) / 2, w * k, h * k) } else { fit(cw, ch, (8 * w, 7 * h)) }
+}
+fn dots(s: &Source) -> (i32, i32) { (s.w as i32, s.h as i32) }
 /// That of the menus.
 const MENUS: (i32, i32) = (16, 9);
 const _: () = {
     assert!(matches!(fit(1920, 1080, (2048, 7 * 192)), (137, 0, 1645, 1080)));
     assert!(matches!(fit(600, 1200, (16, 9)), (0, 431, 600, 337)));
+    // Usually the dots are a little wide, as on a television; whole ones are square, and fall back when there is no room.
+    assert!(matches!(view(1920, 1080, (256, 192), false), (137, 0, 1645, 1080)));
+    assert!(matches!(view(1920, 1080, (256, 192), true), (320, 60, 1280, 960)));
+    assert!(matches!(view(200, 150, (256, 192), true), (0, _, 200, _)));
 };
 
 /// The only folder ever written to: settings, saved games.
@@ -251,6 +260,13 @@ fn latest(id: &str, n: usize) -> Option<usize> {
 fn cheats_path(id: &str) -> PathBuf { config_path().with_file_name("triches").join(format!("{id}.txt")) }
 /// Size of the pictures kept with the states, whatever the game shows then.
 const SHOT: (usize, usize) = (256, 192);
+/// A picture of the screen, named after the game, written by a thread of its own.
+fn capture(title: &str, (dots, wide): (Vec<u32>, usize)) {
+    let when = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    let name: String = title.chars().filter(|c| !c.is_control() && !"\\/:*?\"<>|".contains(*c)).collect();
+    let path = config_path().with_file_name("captures").join(format!("{name} {when}.png"));
+    std::thread::spawn(move || { if let Err(e) = write_whole(&path, &png::write(&dots, wide)) { eprintln!("Capture non enregistree ({}): {e}", path.display()); } });
+}
 /// A state, then its picture.
 fn read_state(id: &str, slot: usize) -> std::io::Result<(Vec<u8>, Vec<u32>)> {
     let mut d = std::fs::read(state_path(id, slot))?;
@@ -298,7 +314,7 @@ struct Window { hwnd: Ptr, dib: Dib,
     screen: Option<screen::Screen>, again: Option<Instant>,
     /// Time between two pictures; how many times the screen shows each, 0 when a timer decides; and until when it must.
     period: Duration, every: u32, pace: screen::Pace, free: Option<Instant>, sync: bool,
-    filter: Filter, kind: u8, sound: Sound, mixer: Mixer, /** Small sounds of the program, over the game. */ voice: Vec<[i16; 2]>,
+    filter: Filter, kind: u8, /** See `Config::exact`. */ whole: bool, /** Pictures played, for the buttons that repeat. */ turn: u32, sound: Sound, mixer: Mixer, /** Small sounds of the program, over the game. */ voice: Vec<[i16; 2]>,
     pad: Pad, due: Instant, full: bool, place: [i32; 4], /** Pictures shown, and those a second of the screen. */ beat: u32, rate: u32, input: Input, held: u16, held_raw: u16, repeat: u32, pads: ui::PadKeys, keys: ui::Keys,
     /// Message shown over the picture, and for how many more.
     note: (String, u32),
@@ -339,7 +355,7 @@ impl Window {
         let place = if full { fill(hwnd) } else { [0; 4] };
         ShowWindow(hwnd, 5);
         let (screen, pace) = (screen::Screen::open(hwnd), screen::Pace::new(TICK.as_secs_f64()));
-        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![], cursor: [0; 2] }
+        Window { hwnd, dib, screen, again: None, period: TICK, every: 0, pace, free: None, sync: true, filter: Filter::default(), kind: 0, whole: false, turn: 0, sound: Sound::open(), mixer: Mixer::new(), voice: vec![], pad: Pad::open(), due: Instant::now(), full, place, beat: 0, rate: 0, input: Input::default(), held: 0, held_raw: 0, repeat: 0, pads: Default::default(), keys: [0; ui::PLACES.len()], note: (String::new(), 0), effect: None, ra: Ra::start(), art: Art::start(config_path().with_file_name("images")), hand: [0.0; 2], test: None, fake: false, force: false, back: vec![], cursor: [0; 2] }
     }
 
     /// Reads messages into `input`; false once the window is closed.
@@ -390,9 +406,14 @@ impl Window {
         self.pads = cfg.pad;
         self.pad.dead = ui::DEAD[cfg.dead as usize] as i32 * 32768 / 100;
         self.pad.poll();
-        self.filter.mist = cfg.mist;
-        (self.kind, self.sync) = (cfg.filter, cfg.sync);
+        self.sync = cfg.sync;
+        self.dress(cfg);
         true
+    }
+
+    /// How the player wants the pictures of a game.
+    fn dress(&mut self, cfg: &Config) {
+        (self.kind, self.whole, self.filter.mist, self.filter.force) = (cfg.filter, cfg.exact, cfg.mist, filter::forces()[cfg.force as usize].1);
     }
 
     fn say(&mut self, t: &str) { self.note = (t.into(), 150); }
@@ -405,7 +426,7 @@ impl Window {
         for k in 0..2 {
             let on = ui::pad_jobs(&self.pads[k]).map(|b| self.pad.raw[k] & b != 0);
             // Two pictures down, two up.
-            let auto = self.beat & 2 == 0;
+            let auto = self.turn & 2 == 0;
             let own = self.pad.now[k] & 15 | if on[0] || on[3] && auto { A } else { 0 } | if on[1] || on[4] && auto { B } else { 0 };
             all |= (own as u32) << (6 * k) | if on[2] { PAUSE } else { 0 };
         }
@@ -426,7 +447,7 @@ impl Window {
         let mut zero = [0; 2];
         ClientToScreen(self.hwnd, &mut zero);
         let (w, h, left) = { let s = c.source(); (s.w as i32, s.h as i32, s.left as i32) };
-        let (x, y, pw, ph) = fit(rc[2], rc[3], (8 * w, 7 * h));
+        let (x, y, pw, ph) = view(rc[2], rc[3], (w, h), self.whole);
         if pw <= 0 || ph <= 0 { return; }
         if c.kind.plug == Plug::Gun {
             let (mut dx, mut dy) = (at[0] - zero[0] - x, at[1] - zero[1] - y);
@@ -480,14 +501,15 @@ impl Window {
 
     /// The filter on the graphics card, at the size of the window: false if there is none.
     unsafe fn paint(&mut self, s: &Source, to: (usize, usize)) -> bool {
+        let kind = (self.kind, self.filter.force);
         let Some(screen) = self.screen.as_mut().filter(|s| s.graphics || self.force) else { return false };
-        self.filter.plain(s).is_some_and(|dots| screen.draw(self.kind, dots, (s.w, s.h), to))
+        self.filter.plain(s).is_some_and(|dots| screen.draw(kind, dots, (s.w, s.h), to))
     }
     /// The picture as it is shown, and its width.
     unsafe fn shot(&mut self, s: &Source) -> (Vec<u32>, usize) {
         let mut rc = [0; 4];
         GetClientRect(self.hwnd, &mut rc);
-        let (_, _, w, h) = fit(rc[2].max(1), rc[3].max(1), shape(s));
+        let (_, _, w, h) = view(rc[2].max(1), rc[3].max(1), dots(s), self.whole);
         self.through(s, (w.max(1) as usize, h.max(1) as usize))
     }
     /// The same at another size.
@@ -497,12 +519,12 @@ impl Window {
         let (w, _, dots) = self.filter.apply(self.kind, s, to);
         (dots.to_vec(), w)
     }
-    unsafe fn show(&mut self, s: &Source) { self.put(s, shape(s)); }
-    unsafe fn put(&mut self, s: &Source, shape: (i32, i32)) {
+    unsafe fn show(&mut self, s: &Source) { self.put(s, false); }
+    unsafe fn put(&mut self, s: &Source, menus: bool) {
         let mut rc = [0; 4];
         GetClientRect(self.hwnd, &mut rc);
         let (cw, ch) = (rc[2], rc[3]);
-        let (x, y, w, h) = fit(cw, ch, shape);
+        let (x, y, w, h) = if menus { fit(cw, ch, MENUS) } else { view(cw, ch, dots(s), self.whole) };
         if w <= 0 || h <= 0 { return; }
         let to = (w as usize, h as usize);
         let over = self.note.1 > 0 || self.effect.is_some() || !self.ra.toasts.is_empty();
@@ -547,7 +569,7 @@ impl Window {
     unsafe fn menus(&mut self, dots: &[u32], wide: usize) {
         (self.kind, self.period, self.filter.mist) = (0, TICK, false);
         let h = dots.len() / wide;
-        self.put(&Source { dots, stride: wide, sub: 0, left: 0, w: wide, h, scale: &vec![(1, 1); h] }, MENUS);
+        self.put(&Source { dots, stride: wide, sub: 0, left: 0, w: wide, h, scale: &vec![(1, 1); h] }, true);
     }
 
     /// The sound of a picture, with the small sounds of the program over it.
@@ -647,6 +669,9 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
     let mut stale = u32::MAX;
     w.hold(c.kind.plug);
     w.due = Instant::now();
+    // Pictures shown for each one played, and whether the player asks for them one by one.
+    let (mut slow, mut single) = (1u32, false);
+    let mut was_front = false;
     crash::playing(Some((id, c)));
     let open = loop {
         if !w.poll(cfg) { break false; }
@@ -669,11 +694,11 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
             }
             let (wide, high) = w.room();
             tune(c, cfg);
-            let look = Some((cfg.filter, cfg.mist, cfg.crop, (wide, high)));
+            let look = Some((cfg.filter, cfg.force, cfg.mist, cfg.exact, cfg.crop, (wide, high)));
             let new = behind.0 != look;
             if new {
-                let (x, y, gw, gh) = fit(wide as i32, high as i32, shape(&c.source()));
-                (w.kind, w.filter.mist) = (cfg.filter, cfg.mist);
+                w.dress(cfg);
+                let (x, y, gw, gh) = view(wide as i32, high as i32, dots(&c.source()), cfg.exact);
                 let shot = w.through(&c.source(), (gw.max(1) as usize, gh.max(1) as usize));
                 behind = (look, vec![0; wide * high]);
                 ui::behind(&mut behind.1, wide, [x, y, gw, gh], &shot);
@@ -685,7 +710,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
             w.menus(&screen, wide);
             w.hush(cfg.volume);
             w.wait(TICK);
-            (w.kind, w.filter.mist) = (cfg.filter, cfg.mist);
+            w.dress(cfg);
             match choice {
                 Choice::Stay => {}
                 Choice::Resume => pause = None,
@@ -705,7 +730,19 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
         // Keys the game uses are left to it.
         let used = w.keys;
         let free = |k: u16| !used.contains(&k);
-        match w.input.key { Some(0x74) if free(0x74) => save(w, c, slot), Some(0x76) if free(0x76) => load(w, c, slot), _ => {} }
+        let mut one = false;
+        match w.input.key {
+            Some(0x74) if free(0x74) => save(w, c, slot), Some(0x76) if free(0x76) => load(w, c, slot),
+            Some(0x75) if free(0x75) => {
+                slot = (slot + 1) % ui::SLOTS;
+                w.say(&trf!("EMPLACEMENT {}: {}", "SLOT {}: {}", slot + 1, if state_path(id, slot).is_file() { tr("OCCUPÉ", "USED") } else { tr("VIDE", "EMPTY") }));
+            }
+            // F8: slower, then as usual; F9: one picture more.
+            Some(0x77) if free(0x77) => { slow = if single { 1 } else { (slow % 4 * 2).max(1) }; single = false; w.note = if slow > 1 { (trf!("RALENTI X1/{slow}", "SLOW MOTION X1/{slow}"), 60) } else { (String::new(), 0) }; }
+            Some(0x78) if free(0x78) => { if !single { w.note = (tr("F9: SUIVANTE  F8: REPRENDRE", "F9: NEXT FRAME  F8: GO ON").into(), 120); } (single, one) = (true, true); }
+            Some(0x7B) if free(0x7B) => { capture(&title, w.shot(&c.source())); w.say(tr("PHOTO PRISE", "SCREENSHOT TAKEN")); }
+            _ => {}
+        }
         if w.effect.as_ref().is_some_and(|e| e.holds()) {
             w.show(&c.source());
             w.hush(cfg.volume);
@@ -713,7 +750,6 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
             continue;
         }
         let b = w.buttons(c.kind.plug);
-        w.mouse(c);
         stale &= b;
         // Backspace or the left trigger goes back in time, Tab or the right one runs faster.
         let front = w.front();
@@ -721,9 +757,21 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
         let (back, fast) = (held(0x08, ui::unused(&w.pads, &w.pad.raw, 6)), held(0x09, ui::unused(&w.pads, &w.pad.raw, 7)));
         // F1, Escape, or Select and Start together on the pad.
         let both = w.pad.now.iter().any(|p| p & (SELECT | START) == SELECT | START);
-        if w.input.toggle || w.input.back || both && !combo { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); w.voice = crate::menu::opening(RATE); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
+        // Another window came in front: the game waits in the menu.
+        let away = was_front && !front && cfg.rest;
+        was_front = front;
+        if w.input.toggle || w.input.back || both && !combo || away { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); w.voice = crate::menu::opening(RATE); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
         combo = both;
         let keys = b & !stale;
+        w.period = if w.fake && w.rate > 0 { Duration::from_secs_f64(1.0 / w.rate as f64) } else { period(c) };
+        if !back && !fast && (single && !one || !single && tick % slow != 0) {
+            w.show(&c.source());
+            w.hush(cfg.volume);
+            w.wait(w.period);
+            continue;
+        }
+        w.turn = w.turn.wrapping_add(1);
+        w.mouse(c);
         // Three times faster than it was played.
         if back { if tick % 2 == 0 { past.back(c); w.ra.book.restart(); } w.note = ("<<".into(), 2); } else if fast { w.note = (">>".into(), 2); }
         let times = if fast && !back { ui::FAST[cfg.fast as usize] } else { 1 };
@@ -739,8 +787,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
             if count % Rewind::EVERY == 0 { past.push(c); }
         }
         let queue = w.sound.queued();
-        w.period = if w.fake && w.rate > 0 { Duration::from_secs_f64(1.0 / w.rate as f64) } else { period(c) };
-        if !fast && !back { w.mixer.step = if w.every > 0 { Mixer::paced(c.pal, w.period.as_secs_f64(), w.pace.real, queue) } else { Mixer::step(c.pal) }; w.hear(&c.pcm, cfg.volume); }
+        if !fast && !back && !single && slow == 1 { w.mixer.step = if w.every > 0 { Mixer::paced(c.pal, w.period.as_secs_f64(), w.pace.real, queue) } else { Mixer::step(c.pal) }; w.hear(&c.pcm, cfg.volume); }
         // The game answers some pictures late: that much is played ahead, shown, then taken back.
         if ahead > 0 {
             c.put(&mut now);
@@ -756,7 +803,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
     };
     crash::playing(None);
     // Ten seconds at least: a glance at a game does not replace where it was left.
-    if (count > 600 || resume) && w.test.is_none() { let _ = write(c, LEFT_THERE); }
+    if cfg.resume && (count > 600 || resume) && w.test.is_none() { let _ = write(c, LEFT_THERE); }
     w.hold(Plug::Pads);
     w.effect = None;
     w.voice.clear();
@@ -804,6 +851,8 @@ pub fn measure(path: &Path, n: u32, filter: u8, fake: bool, force: bool) {
     let (mut cfg, mut c) = (read_config(), match e.open() { Ok(c) => c, Err(why) => return println!("REFUSE {why}") });
     unsafe {
         let mut w = Window::open(&e.name, true);
+        // Nothing stops the game while it is measured.
+        cfg.rest = false;
         (w.test, w.fake, w.force, cfg.filter) = (Some((n, vec![])), fake, force, filter.min(crate::filter::names().len() as u8 - 1));
         play(&mut w, &mut cfg, &mut c, &e, false);
         // The first second starts everything.
@@ -866,7 +915,7 @@ pub fn launcher(dir: Option<&Path>) {
                 let mut c = e.open();
                 if let Ok(c) = &mut c { tune(c, &l.cfg); }
                 // Where the player left, if there is a state.
-                resumed = c.as_mut().is_ok_and(|c| latest(&e.id(), LEFT_THERE + 1).is_some_and(|k| read_state(&e.id(), k).is_ok_and(|d| c.load(&d.0).is_ok())));
+                resumed = c.as_mut().is_ok_and(|c| latest(&e.id(), LEFT_THERE + l.cfg.resume as usize).is_some_and(|k| read_state(&e.id(), k).is_ok_and(|d| c.load(&d.0).is_ok())));
                 preview = Some((e.clone(), c));
             }
             let tick = l.still;
