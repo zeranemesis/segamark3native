@@ -196,6 +196,8 @@ impl Screen {
         done
     }
     pub unsafe fn read(&mut self, to: &mut Vec<u32>) -> bool { self.card.as_mut().is_some_and(|c| c.read(self.device, self.context, to).is_some()) }
+    /// Whether `wait` knows when that is.
+    pub fn tells(&self) -> bool { !self.ready.is_null() }
     /// Until the screen can take one more picture.
     pub unsafe fn wait(&self) { if !self.ready.is_null() { WaitForSingleObject(self.ready, 100); } }
     /// Shows a picture, black around it. `every`: how many times the screen shows it, or 0 not to wait for the screen.

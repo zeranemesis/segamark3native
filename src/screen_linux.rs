@@ -11,8 +11,10 @@ pub use windows::{every, rate, Pace, Shown};
 pub struct Screen { card: Card, /** A graphics card, and not the processor in its place. */ pub graphics: bool }
 impl Screen {
     pub unsafe fn open(window: crate::linux::Ptr) -> Option<Screen> { let card = Card::open(window)?; Some(Screen { graphics: card.graphics(), card }) }
-    pub unsafe fn draw(&mut self, kind: u8, dots: &[u32], from: (usize, usize), to: (usize, usize)) -> bool { self.card.draw((kind, 256), dots, from, to) }
+    pub unsafe fn draw(&mut self, kind: (u8, u32), dots: &[u32], from: (usize, usize), to: (usize, usize)) -> bool { self.card.draw(kind, dots, from, to) }
     pub unsafe fn read(&mut self, to: &mut Vec<u32>) -> bool { self.card.read(to) }
+    /// Not known here: the buttons are read at once, as `late.rs` wants it then.
+    pub fn tells(&self) -> bool { false }
     pub unsafe fn wait(&self) { self.card.wait(); }
     pub unsafe fn show(&mut self, (_, ch): (i32, i32), p: &Shown, every: u32) -> bool {
         self.card.show(ch, p.place, p.dots.map(|d| (d, p.size)), every, false)
@@ -34,7 +36,7 @@ fn a_card_makes_the_same_picture() {
         for to in [(512, 384), (555, 401)] {
             for kind in [0, SMOOTH, GRID, TUBE, CURVED] {
                 let mut card = vec![];
-                assert!(s.draw(kind, &dots, (w, h), to) && s.read(&mut card), "{kind}");
+                assert!(s.draw((kind, 256), &dots, (w, h), to) && s.read(&mut card), "{kind}");
                 let mut f = Filter::default();
                 let (_, _, ours) = f.apply(kind, &source, to);
                 let far = |a: u32, b: u32| (0..3).map(|k| (a >> (8 * k) & 255).abs_diff(b >> (8 * k) & 255)).max().unwrap();
