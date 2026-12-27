@@ -8,7 +8,7 @@ Tes jeux Master System et Mark III recompilés en code natif x86-64 pour PC Wind
 
 ## Démarrer
 
-Télécharger `segamark3native-0.5.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
+Télécharger `segamark3native-0.6.0-windows-x64.zip` dans les [Releases](https://github.com/zeranemesis/segamark3native/releases), le décompresser et lancer `segamark3native.exe`.
 Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus peut demander une confirmation, ou le bloquer.
 
 - Double-clic : le lanceur. Choisir le dossier des jeux (`.sms`, `.zip`, et zip dans un zip) : rien n'est extrait.
@@ -31,7 +31,7 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
 
 ## Linux
 
-Le même programme, à compiler avec `./livraison-linux.sh` (Rust suffit) : il fait `dist/segamark3native-linux-x64.tar.gz`, à décompresser, puis lancer `./segamark3native`.
+Le même programme : décompresser `segamark3native-linux-x64.tar.gz`, puis lancer `./segamark3native`. Pour le compiler soi-même, `./livraison-linux.sh` (Rust suffit) fait cette archive dans `dist`.
 Il faut un PC 64 bits et SDL2, présent sur presque toutes les distributions (Debian et Ubuntu : `sudo apt install libsdl2-2.0-0`).
 En plus, selon l'usage : libcurl pour les succès, jaquettes et mods, `bsdtar` pour les mods en 7z ou rar (`libarchive-tools`), libwebp pour certaines images.
 Là où ces pages disent `%APPDATA%\segamark3native`, c'est `~/.local/share/segamark3native`.
