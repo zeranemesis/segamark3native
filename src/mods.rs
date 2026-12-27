@@ -1,5 +1,9 @@
 //! Mods: patches laid over a game in memory, never on its file, or whole games that take its place.
 //! Beside the game, in the folder of the mods, or from GameBanana; and the room they take on the disk.
+#[cfg(not(windows))]
+use crate::linux::OsStrExt;
+#[cfg(windows)]
+use std::os::windows::ffi::OsStrExt;
 use crate::lang::{english, tr, trf};
 use crate::{carts::crc, ra::Json, win::write_whole, xdelta, zip::{self, Entry}};
 use std::{fs, path::{Path, PathBuf}};
@@ -137,11 +141,11 @@ fn size(n: u64) -> String { match n { 0..1_024_000 => format!("{} KO", n.div_cei
 fn weight(p: &Path) -> u64 { let Ok(m) = fs::symlink_metadata(p) else { return 0 }; if m.is_dir() { inside(p).iter().map(|f| weight(f)).sum() } else { m.len() } }
 /// Bytes left on the disk of a folder.
 fn free(dir: &Path) -> u64 {
-    #[link(name = "kernel32")]
+    #[cfg_attr(windows, link(name = "kernel32"))]
     extern "system" { fn GetDiskFreeSpaceExW(dir: *const u16, mine: *mut u64, all: *mut u64, left: *mut u64) -> i32; }
     // The folder may not be there yet: its disk is.
     let at = dir.ancestors().find(|p| p.is_dir()).unwrap_or(dir);
-    let name: Vec<u16> = std::os::windows::ffi::OsStrExt::encode_wide(at.as_os_str()).chain([0]).collect();
+    let name: Vec<u16> = at.as_os_str().encode_wide().chain([0]).collect();
     let (mut mine, mut all, mut left) = (0, 0, 0);
     unsafe { GetDiskFreeSpaceExW(name.as_ptr(), &mut mine, &mut all, &mut left); }
     mine
@@ -226,16 +230,23 @@ fn plain(html: &str) -> String {
     let lines: Vec<String> = out.lines().map(|l| l.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|l| !l.is_empty()).collect();
     lines.join("\n").chars().take(4000).collect()
 }
+/// The `tar` of Windows, by its full path: no other program of that name, and no console window.
+#[cfg(windows)]
+fn tar_of_the_system() -> Option<std::process::Command> {
+    let mut c = std::process::Command::new(std::path::PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("tar.exe"));
+    std::os::windows::process::CommandExt::creation_flags(&mut c, 0x0800_0000);
+    Some(c)
+}
+#[cfg(not(windows))]
+fn tar_of_the_system() -> Option<std::process::Command> { Some(crate::linux::tar()) }
 /// What an archive holds. Zips are read here; the program `tar` of Windows reads the 7z and rar, one file at a time, into memory.
 fn unpacked(data: Vec<u8>, dir: &Path) -> Vec<(String, Vec<u8>)> {
     if data.starts_with(b"PK") { return zip::files(data, wanted).unwrap_or_default(); }
-    use std::{io::Read, os::windows::process::CommandExt, process::{Command, Stdio}};
+    use std::{io::Read, process::Stdio};
     let file = dir.join(format!("{}.tmp", std::process::id()));
     if write_whole(&file, &data).is_err() { return vec![]; }
     let tar = |args: &[&str]| -> Option<Vec<u8>> {
-        // Its full path: no other program of that name. No console window.
-        let exe = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32").join("tar.exe");
-        let mut run = Command::new(exe).arg(args[0]).arg(&file).args(&args[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).creation_flags(0x0800_0000).spawn().ok()?;
+        let mut run = tar_of_the_system()?.arg(args[0]).arg(&file).args(&args[1..]).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
         let mut d = vec![];
         let read = run.stdout.take()?.take(MOST).read_to_end(&mut d);
         let _ = run.kill();
