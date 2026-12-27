@@ -631,7 +631,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
     let save = |w: &mut Window, c: &mut Console, slot: usize| {
         if write(c, slot).is_err() { return w.say(tr("ETAT NON SAUVE", "STATE NOT SAVED")); }
         w.effect = Some(ui::Effect::saved(slot, w.shot(&c.source())));
-        w.voice = ui::chime(true, RATE);
+        w.voice = crate::menu::saved(RATE);
     };
     let load = |w: &mut Window, c: &mut Console, slot: usize| {
         match read_state(id, slot).map(|d| { let before = w.shot(&c.source()); (before, c.load(&d.0)) }) {
@@ -642,7 +642,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
                 c.play(0, false);
                 if slot != LEFT_THERE { w.effect = Some(ui::Effect::loaded(slot, before, w.shot(&c.source()))); }
                 c.take(&now);
-                w.voice = ui::chime(false, RATE);
+                w.voice = crate::menu::loaded(RATE);
                 w.ra.book.restart();
             }
             Ok((_, Err(why))) => w.say(why),
@@ -760,7 +760,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
         // Another window came in front: the game waits in the menu.
         let away = was_front && !front && cfg.rest;
         was_front = front;
-        if w.input.toggle || w.input.back || both && !combo || away { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; behind.0 = None; clock.rest(); w.voice = crate::menu::opening(RATE); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
+        if w.input.toggle || w.input.back || both && !combo || away { w.held = w.pad.now[0] | w.pad.now[1]; w.hold(Plug::Pads); w.effect = None; w.note.1 = 0; behind.0 = None; clock.rest(); w.voice = crate::menu::opening(RATE); pause = Some(Pause::new(title.clone(), if cfg.covers { format!("0/{}", e.name) } else { String::new() }, slots(id), slot, codes.clone(), cfg, both)); }
         combo = both;
         let keys = b & !stale;
         w.period = if w.fake && w.rate > 0 { Duration::from_secs_f64(1.0 / w.rate as f64) } else { period(c) };
@@ -783,7 +783,7 @@ unsafe fn play(w: &mut Window, cfg: &mut Config, c: &mut Console, e: &Entry, res
             count += 1;
             // Going back plays again what was played: nothing to win there.
             if back { continue; }
-            if w.ra.frame(c, cfg) { w.voice = ui::chime(true, RATE); write_config(cfg); }
+            if w.ra.frame(c, cfg) { w.voice = ui::chime(RATE); write_config(cfg); }
             if count % Rewind::EVERY == 0 { past.push(c); }
         }
         let queue = w.sound.queued();
