@@ -1,7 +1,7 @@
 //! Launcher, pause menu, saved states, achievements and settings.
 //! Nothing here depends on Windows, so that every screen can be drawn and tested anywhere.
 use crate::lang::{self, tr, trf};
-use crate::{filter::{blend, share, Source, names}, mods::{self, Ask, Page as Mods, Pick}, pause::{Board, Wish}, zip::Entry};
+use crate::{filter::{blend, forces, share, Source, names}, mods::{self, Ask, Page as Mods, Pick}, pause::{Board, Wish}, zip::Entry};
 use std::{collections::HashMap, path::{Path, PathBuf}};
 
 pub const W: usize = 640;
@@ -185,6 +185,10 @@ pub struct Config {
     pub all: bool, pub fm: bool, pub crop: bool,
     /// Pictures in step with the screen.
     pub sync: bool,
+    /// Number in `filter::forces`; dots all of the same size, even if the picture gets smaller.
+    pub force: u8, pub exact: bool,
+    /// The game stops while another window is in front; it is kept when left, to be resumed.
+    pub rest: bool, pub resume: bool,
     /// Texts in English, or in French.
     pub english: bool,
     /// Covers of the games, from the Internet.
@@ -205,7 +209,7 @@ pub struct Config {
 }
 impl Default for Config {
     fn default() -> Config {
-        Config { dir: PathBuf::new(), full: true, filter: 0, ahead: 0, fast: 1, glasses: 2, boost: 0, rate: 0, place: 0, all: true, fm: true, crop: false, sync: true, english: lang::usual(), covers: true, volume: 10, keys: [0; N], pad: [[0; JOBS]; 2], dead: 2, mist: false, own: None, usual: String::new(), favorites: vec![], recents: vec![],
+        Config { dir: PathBuf::new(), full: true, filter: 0, ahead: 0, fast: 1, glasses: 2, boost: 0, rate: 0, place: 0, all: true, fm: true, crop: false, sync: true, english: lang::usual(), covers: true, volume: 10, keys: [0; N], pad: [[0; JOBS]; 2], dead: 2, mist: false, force: 2, exact: false, rest: true, resume: true, own: None, usual: String::new(), favorites: vec![], recents: vec![],
             user: String::new(), token: String::new(), waiting: vec![], ask: None, said: String::new() }
     }
 }
@@ -244,6 +248,10 @@ impl Config {
                 "manette" => { let l: Vec<u8> = v.split(' ').filter_map(|b| b.parse().ok()).filter(|&b| b as usize <= PAD.len()).collect(); if l.len() == 2 * JOBS { for (k, b) in l.into_iter().enumerate() { c.pad[k / JOBS][k % JOBS] = b; } } }
                 "stick" => c.dead = below(DEAD.len(), 2),
                 "trames" => c.mist = v == "1",
+                "lissage" => c.force = below(forces().len(), 2),
+                "entiers" => c.exact = v == "1",
+                "pause" => c.rest = v == "1",
+                "reprise" => c.resume = v == "1",
                 _ => {}
             }
         }
@@ -251,8 +259,8 @@ impl Config {
     /// What a game may have of its own.
     pub fn game(&self) -> String {
         let on = |b: bool| b as u8;
-        format!("filtre={}\navance={}\nlunettes={}\nprocesseur={}\ncadence={}\nconsole={}\nsprites={}\nfm={}\nbord={}\ntrames={}\ntouches={}\nmanette={}\nstick={}\n", self.filter, self.ahead, self.glasses, self.boost, self.rate, self.place, on(self.all), on(self.fm), on(self.crop), on(self.mist),
-            self.keys.map(|k| k.to_string()).join(" "), self.pad.as_flattened().iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" "), self.dead)
+        format!("filtre={}\navance={}\nlunettes={}\nprocesseur={}\ncadence={}\nconsole={}\nsprites={}\nfm={}\nbord={}\ntrames={}\ntouches={}\nmanette={}\nstick={}\nlissage={}\nentiers={}\n", self.filter, self.ahead, self.glasses, self.boost, self.rate, self.place, on(self.all), on(self.fm), on(self.crop), on(self.mist),
+            self.keys.map(|k| k.to_string()).join(" "), self.pad.as_flattened().iter().map(|b| b.to_string()).collect::<Vec<_>>().join(" "), self.dead, self.force, on(self.exact))
     }
     /// A game starts; `own`: its settings, if it has some.
     pub fn enter(&mut self, own: Option<&str>) { self.own = Some(own.is_some()); if let Some(t) = own { self.usual = self.game(); self.take(t); } }
@@ -261,7 +269,7 @@ impl Config {
     pub fn part(&mut self) { if self.own == Some(true) { self.leave(); self.own = Some(false); } else { self.usual = self.game(); self.own = Some(true); } }
     pub fn write(&self) -> String {
         let own = if self.own == Some(true) { self.usual.clone() } else { self.game() };
-        let mut t = format!("dossier={}\nplein_ecran={}\n{own}rapide={}\nsynchro={}\njaquettes={}\nvolume={}\nlangue={}\ncompte={}\njeton={}\n", self.dir.display(), self.full as u8, self.fast, self.sync as u8, self.covers as u8, self.volume, if self.english { "en" } else { "fr" }, self.user, self.token);
+        let mut t = format!("dossier={}\nplein_ecran={}\n{own}rapide={}\nsynchro={}\njaquettes={}\nvolume={}\nlangue={}\ncompte={}\njeton={}\npause={}\nreprise={}\n", self.dir.display(), self.full as u8, self.fast, self.sync as u8, self.covers as u8, self.volume, if self.english { "en" } else { "fr" }, self.user, self.token, self.rest as u8, self.resume as u8);
         for f in &self.favorites { t += &format!("favori={f}\n"); }
         for r in &self.recents { t += &format!("recent={r}\n"); }
         for w in &self.waiting { t += &format!("attente={} {} {} {}\n", w.user, w.id, w.hash, w.when); }
@@ -332,13 +340,13 @@ impl Toast {
 pub struct Slot { pub shot: Vec<u32>, pub wide: usize, /** Seconds since then. */ pub age: u64 }
 pub type Slots = [Option<Slot>; SLOTS];
 
-/// Two notes go up when a state is saved, down when it comes back, for `n` samples of `rate` a second.
-pub fn chime(up: bool, rate: u32) -> Vec<[i16; 2]> {
+/// Two notes going up, for an achievement, `rate` samples a second.
+pub fn chime(rate: u32) -> Vec<[i16; 2]> {
     let n = rate / 5;
     (0..n).map(|k| {
         let first = k < n / 3;
         let t = (if first { k } else { k - n / 3 }) as f32 / rate as f32;
-        let v = (t * if first == up { 784.0 } else { 1175.0 } * std::f32::consts::TAU).sin() * (-t * 22.0).exp() * 5000.0;
+        let v = (t * if first { 784.0 } else { 1175.0 } * std::f32::consts::TAU).sin() * (-t * 22.0).exp() * 5000.0;
         [v as i16; 2]
     }).collect()
 }
@@ -644,7 +652,7 @@ impl Launcher {
     /// What can be done with a game.
     fn actions(&self, g: &Game) -> Vec<(Action, &'static str)> {
         let mut l = vec![(Action::Play, tr("JOUER", "PLAY"))];
-        if g.state { l.push((Action::Resume, tr("REPRENDRE LA PARTIE", "RESUME THE GAME"))); }
+        if g.state && self.cfg.resume { l.push((Action::Resume, tr("REPRENDRE LA PARTIE", "RESUME THE GAME"))); }
         l.push((Action::Star, if self.cfg.favorites.contains(&g.entry.id()) { tr("RETIRER DES FAVORIS", "REMOVE FROM FAVORITES") } else { tr("AJOUTER AUX FAVORIS", "ADD TO FAVORITES") }));
         l.push((Action::Mods, "MODS..."));
         l
@@ -986,6 +994,16 @@ mod tests {
     }
 
     #[test]
+    fn without_resume_a_game_is_only_played() {
+        let mut l = launcher();
+        let mut g = launcher().games.remove(0);
+        g.state = true;
+        assert_eq!(l.actions(&g).len(), 4);
+        l.cfg.resume = false;
+        assert!(l.actions(&g).iter().all(|a| !matches!(a.0, Action::Resume)));
+    }
+
+    #[test]
     fn search_then_play() {
         let mut l = launcher();
         press(&mut l, |i| i.text = "oid met".into());
@@ -1106,7 +1124,7 @@ mod tests {
             let mut n = 0;
             while t.draw(&mut old.clone(), w, &Pictures::new()) { n += 1; assert!(n < 400); }
         }
-        let c = chime(true, 48000);
+        let c = chime(48000);
         assert!(c.len() == 9600 && c.iter().any(|s| s[0] > 2000) && c[9599][0].abs() < 700);
     }
 

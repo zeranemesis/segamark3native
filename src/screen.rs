@@ -89,8 +89,8 @@ impl Card {
         let over = make(c"all_over", c"vs_4_0", 12)?;
         let passes = PASSES.iter().map(|n| make(n, c"ps_4_0", 15)).collect::<Option<Vec<_>>>()?;
         let mut sizes = Own(null_mut());
-        // D3D11_BUFFER_DESC: 32 bytes of constants.
-        if call!(device, 3, &[32, 0, 4, 0, 0, 0] => *const [u32; 6], null() => Ptr, &mut sizes.0 => *mut Object) < 0 { return None; }
+        // D3D11_BUFFER_DESC: 48 bytes of constants.
+        if call!(device, 3, &[48, 0, 4, 0, 0, 0] => *const [u32; 6], null() => Ptr, &mut sizes.0 => *mut Object) < 0 { return None; }
         Some(Card { over, passes, sizes, game: None, middle: None, out: None, copy: None })
     }
     unsafe fn pass(&self, context: Object, pass: Pass, to: &Sheet) {
@@ -108,8 +108,8 @@ impl Card {
         call!(context, 13, 3 => u32, 0 => u32);
         call!(context, 33, 0 => u32, null() => Ptr, null_mut() => Object);
     }
-    /// `kind`: number in `filter::names`.
-    unsafe fn draw(&mut self, device: Object, context: Object, kind: u8, dots: &[u32], from: (u32, u32), to: (u32, u32)) -> Option<()> {
+    /// `kind`: number in `filter::names`; `force`: out of 256, how much xBR smooths.
+    unsafe fn draw(&mut self, device: Object, context: Object, (kind, force): (u8, u32), dots: &[u32], from: (u32, u32), to: (u32, u32)) -> Option<()> {
         use crate::filter::{CURVED, GRID, SMOOTH, TUBE};
         assert!(dots.len() >= from.0 as usize * from.1 as usize);
         let game = Sheet::fit(&mut self.game, device, from, FORMAT)?;
@@ -118,8 +118,8 @@ impl Card {
         let kind = if matches!(kind, TUBE | CURVED) && to.1 < 2 * from.1 || kind == GRID && to.1 < 3 * from.1 { 0 } else { kind };
         // Halves keep the darkest light.
         let (first, size, format, last) = match kind { SMOOTH => (Some(Pass::Smooth), (from.0 * 4, from.1 * 4), FORMAT, Pass::Last), TUBE | CURVED => (Some(Pass::Halo), from, 10, Pass::Tube), _ => (None, from, FORMAT, Pass::Sharp) };
-        let sizes = [from.0 as f32, from.1 as f32, to.0 as f32, to.1 as f32, size.0 as f32, size.1 as f32, (kind == CURVED) as u8 as f32, (kind == GRID) as u8 as f32];
-        call!(context, 48, self.sizes.0 => Object, 0 => u32, null() => Ptr, &sizes => *const [f32; 8], 0 => u32, 0 => u32);
+        let sizes = [from.0 as f32, from.1 as f32, to.0 as f32, to.1 as f32, size.0 as f32, size.1 as f32, (kind == CURVED) as u8 as f32, (kind == GRID) as u8 as f32, force as f32 / 256.0, 0.0, 0.0, 0.0];
+        call!(context, 48, self.sizes.0 => Object, 0 => u32, null() => Ptr, &sizes => *const [f32; 12], 0 => u32, 0 => u32);
         if let Some(p) = first { Sheet::fit(&mut self.middle, device, size, format)?; self.pass(context, p, self.middle.as_ref()?); }
         Sheet::fit(&mut self.out, device, to, FORMAT)?;
         self.pass(context, last, self.out.as_ref()?);
@@ -187,7 +187,7 @@ impl Screen {
         if call!(self.chain, 6, &FACTORY => *const Id, &mut o => *mut Object) >= 0 { call!(o, 8, window => Ptr, 3 => u32); call!(o, 2); }
     }
     /// Makes the filter `kind` on the graphics card: false if it cannot.
-    pub unsafe fn draw(&mut self, kind: u8, dots: &[u32], from: (usize, usize), to: (usize, usize)) -> bool {
+    pub unsafe fn draw(&mut self, kind: (u8, u32), dots: &[u32], from: (usize, usize), to: (usize, usize)) -> bool {
         if !self.tried { self.tried = true; self.card = Card::new(self.device); }
         let two = |s: (usize, usize)| (s.0 as u32, s.1 as u32);
         let done = self.card.as_mut().is_some_and(|c| c.draw(self.device, self.context, kind, dots, two(from), two(to)).is_some());
@@ -309,7 +309,7 @@ fn a_card_makes_the_same_picture() {
         for to in [(512, 384), (555, 401)] {
             for kind in [0, SMOOTH, GRID, TUBE, CURVED] {
                 let mut card = vec![];
-                assert!(s.draw(kind, &dots, (w, h), to) && s.read(&mut card), "{kind}");
+                assert!(s.draw((kind, 256), &dots, (w, h), to) && s.read(&mut card), "{kind}");
                 let mut f = Filter::default();
                 let (_, _, ours) = f.apply(kind, &source, to);
                 let far = |a: u32, b: u32| (0..3).map(|k| (a >> (8 * k) & 255).abs_diff(b >> (8 * k) & 255)).max().unwrap();
@@ -317,6 +317,15 @@ fn a_card_makes_the_same_picture() {
                 // The television is another one: about as bright as the game.
                 if matches!(kind, TUBE | CURVED) { let sum = |d: &[u32]| d.iter().map(|&c| (c >> 8 & 255) as f64).sum::<f64>() / d.len() as f64; let (a, b) = (sum(&card), sum(f.apply(0, &source, to).2)); assert!(a > b * 0.75 && a < b * 1.15, "{kind} {a} {b}"); }
                 else { assert!(off * 200 < card.len(), "{kind} {to:?}: {off} de {}", card.len()); }
+                // A lighter smoothing too.
+                if kind == SMOOTH {
+                    f.force = 96;
+                    let (mut light, ours) = (vec![], f.apply(kind, &source, to).2);
+                    assert!(s.draw((kind, 96), &dots, (w, h), to) && s.read(&mut light));
+                    let off = light.iter().zip(ours.iter()).filter(|(&a, &b)| far(a, b) > 16).count();
+                    assert!(off * 200 < light.len() && light != card, "{to:?}: {off} de {}", light.len());
+                    assert!(s.draw((kind, 256), &dots, (w, h), to));
+                }
                 assert!(s.show((600, 500), &Shown { place: (10, 20, to.0 as i32, to.1 as i32), size: to, dots: None }, 0));
             }
         }

@@ -23,6 +23,8 @@ pub const TUBE: u8 = 2;
 pub const GRID: u8 = 3;
 /// On a graphics card only; otherwise the flat one.
 pub const CURVED: u8 = 4;
+/// How much the smooth filter rounds the edges, out of 256.
+pub fn forces() -> [(&'static str, u32); 3] { [(tr("Léger", "Light"), 96), (tr("Moyen", "Medium"), 176), (tr("Fort", "Strong"), 256)] }
 
 /// A picture whose lines may hold more dots than their width: line `y` starts at `y * stride`, `scale` gives its dots
 /// for each column and its rows, `sub` apart.
@@ -77,19 +79,21 @@ pub fn share(out: &mut [u32], size: usize, f: impl Fn(usize, &mut [u32]) + Sync)
 }
 
 const PAD: usize = 2;
-#[derive(Default)]
 pub struct Filter {
     /// Dots laid one in two become the colour they stand for.
     pub mist: bool,
+    /// See `forces`.
+    pub force: u32,
     /// One dot for each column, with two more on each side; then whether each line changed.
     from: Vec<u32>, new: Vec<u32>, changed: Vec<bool>, scale: Vec<(u8, u8)>,
     /// The picture before it is fitted to the window, then after, and what they were made for.
-    big: Vec<u32>, out: Vec<u32>, made: [usize; 6],
+    big: Vec<u32>, out: Vec<u32>, made: [usize; 7],
 }
+impl Default for Filter { fn default() -> Filter { Filter { mist: false, force: 256, from: vec![], new: vec![], changed: vec![], scale: vec![], big: vec![], out: vec![], made: [0; 7] } } }
 
 impl Filter {
     /// Something was drawn over the last picture: the next one is made whole.
-    pub fn again(&mut self) { self.made = [0; 6]; }
+    pub fn again(&mut self) { self.made = [0; 7]; }
     /// The picture alone for the graphics card, one dot for each column. None if some lines are finer.
     pub fn plain(&mut self, s: &Source) -> Option<&[u32]> {
         if s.scale[..s.h].iter().any(|&a| a != (1, 1)) { return None; }
@@ -116,7 +120,8 @@ impl Filter {
             self.new.extend([row[row.len() - 1]; PAD]);
         }
         if self.mist { melt(&mut self.new, wide, PAD); }
-        let made = [kind as usize, s.w, s.h, k, tw, th];
+        let force = self.force;
+        let made = [kind as usize, s.w, s.h, k, tw, th, force as usize];
         // shortcut: the grid is laid over whole pictures, to be laid line by line if it ever costs too much.
         let all = self.made != made || kind == GRID;
         self.made = made;
@@ -130,7 +135,7 @@ impl Filter {
             share(&mut self.big, s.w * k * k, |first, part| for (y, out) in part.chunks_exact_mut(s.w * k * k).enumerate() {
                 let y = first + y;
                 if !changed[y] { continue; }
-                if kind == SMOOTH && !fine(y) { smooth(&from[y * wide..(y + 2 * PAD + 1) * wide], wide, out); continue; }
+                if kind == SMOOTH && !fine(y) { smooth(&from[y * wide..(y + 2 * PAD + 1) * wide], wide, force, out); continue; }
                 let (a, b) = (s.scale[y].0 as usize, s.scale[y].1 as usize);
                 for (r, line) in out.chunks_exact_mut(s.w * k).enumerate() {
                     let row = if fine(y) { s.row(y, r * b / k) } else { &from[(y + PAD) * wide + PAD..][..s.w] };
@@ -257,7 +262,7 @@ fn apart(a: u32, b: u32) -> u32 {
 }
 /// One line, four times larger, from itself and two more on each side. Hyllian's xBR: where a slanted edge passes, its
 /// corner takes the colour of the other side.
-fn smooth(near: &[u32], wide: usize, out: &mut [u32]) {
+fn smooth(near: &[u32], wide: usize, force: u32, out: &mut [u32]) {
     let d = apart;
     let like = |a: u32, b: u32| d(a, b) < 155;
     let w = wide - 2 * PAD;
@@ -275,7 +280,7 @@ fn smooth(near: &[u32], wide: usize, out: &mut [u32]) {
             let across = d(h, dd) + d(h, i5) + d(f, i4) + d(f, b) + 4 * d(e, i);
             if along > across { continue; }
             let ink = if d(e, f) <= d(e, h) { f } else { h };
-            let mut put = |k: usize, n: u32| { let o = &mut dots[CELLS[turn][k]]; *o = blend(*o, ink, n); };
+            let mut put = |k: usize, n: u32| { let o = &mut dots[CELLS[turn][k]]; *o = blend(*o, ink, n * force / 256); };
             let edge = along < across && (!like(f, b) && !like(h, dd) || like(e, i) && !like(f, i4) && !like(h, i5) || like(e, g) || like(e, c));
             if !edge { put(15, 128); continue; }
             let (ke, ki) = (d(f, g), d(h, c));
@@ -318,6 +323,22 @@ fn filters_keep_the_picture() {
     }
     let s = Source { dots: &dots, stride: w * 16, sub: w * 4, left: 0, w, h, scale: &scale };
     assert_eq!((s.small(0, 99, 100, 100), s.small(99, 0, 100, 100)), (0xF8F8F8, 0));
+}
+
+#[test]
+fn a_lighter_smoothing_stays_nearer_the_dots() {
+    let (w, h) = (64, 48);
+    let dots: Vec<u32> = (0..w * h).map(|k| if k % w < k / w { 0xF8F8F8 } else { 0 }).collect();
+    let s = Source { dots: &dots, stride: w, sub: w, left: 0, w, h, scale: &[(1, 1); 48] };
+    let mut f = Filter::default();
+    let made = |f: &mut Filter, kind: u8, force: u32| { f.force = force; f.apply(kind, &s, (w * 4, h * 4)).2.to_vec() };
+    let sharp = made(&mut f, 0, 256);
+    let far = |d: &[u32]| d.iter().zip(&sharp).map(|(&a, &b)| (a & 255).abs_diff(b & 255) as u64).sum::<u64>();
+    // The same filter is asked each time: a change of strength draws everything again.
+    let [light, medium, strong] = forces().map(|x| made(&mut f, SMOOTH, x.1));
+    assert!(0 < far(&light) && far(&light) < far(&medium) && far(&medium) < far(&strong));
+    // The usual strength is the strongest, and the other filters do not care.
+    assert!(strong == Filter::default().apply(SMOOTH, &s, (w * 4, h * 4)).2 && made(&mut f, 0, 96) == sharp);
 }
 
 #[test]

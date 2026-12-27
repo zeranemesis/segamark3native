@@ -2,7 +2,8 @@
 // Every pass is one triangle over the whole target.
 Texture2D<float4> game : register(t0);
 Texture2D<float4> before : register(t1); // what the first pass made
-cbuffer Sizes : register(b0) { float2 size; float2 target; float2 middle; float curved; float grid; };
+cbuffer Sizes : register(b0) { float2 size; float2 target; float2 middle; float curved; float grid; float force; };
+// `force`: how much xBR smooths.
 
 float4 all_over(uint n : SV_VertexID) : SV_Position { return float4(n == 1 ? 3 : -1, n == 2 ? -3 : 1, 0, 1); }
 float3 at(float2 p) { return game.Load(int3(clamp(p, 0, size - 1), 0)).rgb; }
@@ -62,7 +63,7 @@ float4 smooth(float4 p : SV_Position) : SV_Target {
             else if (k == 3) n = steep ? 0.25 : 0;
         }
         if (same(f, e) || same(h, e) || along > across) n = 0;
-        c = lerp(c, apart(e, f) <= apart(e, h) ? f : h, n);
+        c = lerp(c, apart(e, f) <= apart(e, h) ? f : h, n * force);
         float2 w = u; u = v; v = -w;
     }
     return float4(c, 1);
