@@ -609,8 +609,10 @@ fn folder_list(n: usize) -> List { List::new(n.min(FOLDERS), 1, false) }
 fn folder_top(at: usize, n: usize) -> usize { at.saturating_sub(6).min(n.saturating_sub(FOLDERS)) }
 fn folders(p: &Path) -> Vec<String> {
     // Without a parent: the drives.
+    #[cfg(not(windows))]
+    if p.as_os_str().is_empty() { return crate::linux::drives(); }
     if p.as_os_str().is_empty() { return ('A'..='Z').map(|d| format!("{d}:\\")).filter(|d| Path::new(d).is_dir()).collect(); }
-    let mut l: Vec<String> = std::fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into()).collect();
+    let mut l: Vec<String> = std::fs::read_dir(p).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| cfg!(windows) || !n.starts_with('.')).collect();
     l.sort_by_key(|n| n.to_lowercase());
     l.insert(0, "..".into());
     l.insert(0, tr("CHOISIR CE DOSSIER", "CHOOSE THIS FOLDER").into());

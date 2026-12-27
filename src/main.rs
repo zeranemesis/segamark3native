@@ -1,18 +1,24 @@
 //! segamark3native: Master System games turned into native code in memory, then run. No emulated processor, nothing of a game on the disk.
-#![windows_subsystem = "windows"]
+#![cfg_attr(windows, windows_subsystem = "windows")]
 #![allow(function_casts_as_integer)]
-mod art; mod asm; mod bench; mod carts; mod cheats; mod console; mod crash; mod filter; mod fm; mod font; mod image; mod jit; mod lang; mod menu; mod mods; mod net; mod pause; mod psg; mod ra; mod screen; mod sms; mod ui; mod vdp; mod win; mod xdelta; mod z80; mod zip;
+mod art; mod asm; mod bench; mod carts; mod cheats; mod console; mod crash; mod filter; mod fm; mod font; mod jit; mod lang; mod menu; mod mods; mod net; mod pause; mod psg; mod ra; mod sms; mod ui; mod vdp; mod win; mod xdelta; mod z80; mod zip;
+#[cfg(windows)] mod image;
+#[cfg(not(windows))] use linux::image;
+#[cfg(not(windows))] #[allow(dead_code)] mod linux;
+#[cfg_attr(not(windows), path = "screen_linux.rs")] mod screen;
 #[cfg(test)] mod check;
 
 /// Windows would run a program it finds unimportant on its slowest cores, or stretch its waits.
 fn full_speed() {
-    #[link(name = "kernel32")]
+    #[cfg_attr(windows, link(name = "kernel32"))]
     extern "system" { fn GetCurrentProcess() -> isize; fn SetProcessInformation(p: isize, what: i32, d: *const [u32; 3], size: u32) -> i32; }
     // Power throttling: version 1, speed and timers under control, both off.
     unsafe { SetProcessInformation(GetCurrentProcess(), 4, &[1, 5, 0], 12); }
 }
 
 fn main() {
+    #[cfg(not(windows))]
+    linux::start();
     full_speed();
     crash::watch();
     let args: Vec<String> = std::env::args().skip(1).collect();

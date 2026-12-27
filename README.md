@@ -26,6 +26,13 @@ Il faut Windows 64 bits. Le programme n'est pas signé : Windows ou un antivirus
 - Une partie de plus de dix secondes est gardée quand on la quitte : dans le lanceur, REPRENDRE LA PARTIE y revient.
 - Une sauvegarde `.sav` ou `.srm` à côté du jeu est reprise la première fois ; elle n'est jamais modifiée.
 
+## Linux
+
+Le même programme, à compiler avec `./livraison-linux.sh` (Rust suffit) : il fait `dist/segamark3native-linux-x64.tar.gz`, à décompresser, puis lancer `./segamark3native`.
+Il faut un PC 64 bits et SDL2, présent sur presque toutes les distributions (Debian et Ubuntu : `sudo apt install libsdl2-2.0-0`).
+En plus, selon l'usage : libcurl pour les succès, jaquettes et mods, `bsdtar` pour les mods en 7z ou rar (`libarchive-tools`), libwebp pour certaines images.
+Là où ces pages disent `%APPDATA%\segamark3native`, c'est `~/.local/share/segamark3native`.
+
 ## Mods
 
 Dans le lanceur, choisir un jeu puis MODS. Un mod peut venir :
